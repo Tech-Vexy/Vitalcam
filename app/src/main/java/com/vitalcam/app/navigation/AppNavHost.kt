@@ -1,0 +1,161 @@
+package com.vitalcam.app.navigation
+
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.vitalcam.app.R
+import com.vitalcam.app.data.history.HistoryRepository
+import com.vitalcam.app.data.local.VitalCamDatabase
+import com.vitalcam.app.data.photo.PhotoRepository
+import com.vitalcam.app.data.photo.SavedPhoto
+import com.vitalcam.app.data.vitals.VitalsReading
+import com.vitalcam.app.feature.camera.CameraScreen
+import com.vitalcam.app.feature.detail.DetailScreen
+import com.vitalcam.app.feature.gallery.GalleryScreen
+import com.vitalcam.app.feature.placeholder.PlaceholderScreen
+import com.vitalcam.app.feature.result.ResultScreen
+
+private object Routes {
+    const val CAMERA = "camera"
+    const val RESULT = "result"
+    const val GALLERY = "gallery"
+    const val DETAIL = "detail"
+    const val DETAIL_WITH_ID = "detail/{entryId}"
+}
+
+private object SavedPhotoKeys {
+    const val URI = "saved_photo_uri"
+    const val PULSE = "saved_photo_pulse"
+    const val BREATHING = "saved_photo_breathing"
+    const val READING_AT = "saved_photo_reading_at"
+    const val CAPTURED_AT = "saved_photo_captured_at"
+    const val HISTORY_SAVED = "saved_photo_history_saved"
+}
+
+@Composable
+fun AppNavHost(navController: NavHostController = rememberNavController()) {
+    val context = LocalContext.current
+    val photoRepository = remember(context) { PhotoRepository(context.applicationContext) }
+    val historyRepository = remember(context) {
+        HistoryRepository(VitalCamDatabase.getInstance(context).photoEntryDao())
+    }
+    NavHost(
+        navController = navController,
+        startDestination = Routes.CAMERA,
+        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        composable(Routes.CAMERA) {
+            CameraScreen(
+                onOpenGallery = { navController.navigate(Routes.GALLERY) },
+                onPhotoSaved = { photo ->
+                    val historySaved = runCatching { historyRepository.save(photo) }.isSuccess
+                    navController.currentBackStackEntry?.savedStateHandle?.apply {
+                        set(SavedPhotoKeys.URI, photo.uri.toString())
+                        set(SavedPhotoKeys.PULSE, photo.reading.pulseRateBpm)
+                        set(SavedPhotoKeys.BREATHING, photo.reading.breathingRateBpm)
+                        set(SavedPhotoKeys.READING_AT, photo.reading.observedAtMillis)
+                        set(SavedPhotoKeys.CAPTURED_AT, photo.capturedAtMillis)
+                        set(SavedPhotoKeys.HISTORY_SAVED, historySaved)
+                    }
+                    navController.navigate(Routes.RESULT)
+                },
+            )
+        }
+        composable(Routes.RESULT) { backStackEntry ->
+            val savedPhoto = remember(backStackEntry) {
+                navController.previousBackStackEntry?.savedStateHandle?.toSavedPhoto()
+            }
+            val historyWarning = remember(backStackEntry) {
+                navController.previousBackStackEntry?.savedStateHandle?.get<Boolean>(SavedPhotoKeys.HISTORY_SAVED) == false
+            }
+            if (savedPhoto == null) {
+                PlaceholderScreen(title = stringResource(R.string.result_missing))
+            } else {
+                val context = LocalContext.current
+                ResultScreen(
+                    photo = savedPhoto,
+                    historyWarning = historyWarning,
+                    onShare = {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/jpeg"
+                            putExtra(Intent.EXTRA_STREAM, savedPhoto.uri)
+                            clipData = ClipData.newUri(context.contentResolver, "VitalCam photo", savedPhoto.uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(
+                            Intent.createChooser(sendIntent, context.getString(R.string.share_chooser_title)),
+                        )
+                    },
+                    onRetake = {
+                        navController.navigate(Routes.CAMERA) {
+                            popUpTo(Routes.CAMERA) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenGallery = { navController.navigate(Routes.GALLERY) },
+                )
+            }
+        }
+        composable(Routes.GALLERY) {
+            GalleryScreen(
+                historyRepository = historyRepository,
+                onEntryClick = { entryId -> navController.navigate("${Routes.DETAIL}/$entryId") },
+            )
+        }
+        composable(
+            route = Routes.DETAIL_WITH_ID,
+            arguments = listOf(navArgument("entryId") { type = NavType.LongType }),
+        ) { entry ->
+            val entryId = entry.arguments?.getLong("entryId") ?: -1L
+            val entryFlow = remember(historyRepository, entryId) { historyRepository.observePhoto(entryId) }
+            val entryState = entryFlow.collectAsStateWithLifecycle(initialValue = null)
+            val photo = entryState.value
+            if (photo == null) {
+                PlaceholderScreen(title = stringResource(R.string.entry_not_found))
+            } else {
+                DetailScreen(
+                    photo = photo,
+                    onBack = { navController.popBackStack() },
+                    onDelete = {
+                        photoRepository.delete(photo.uri)
+                        historyRepository.delete(entryId)
+                        navController.popBackStack()
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun SavedStateHandle.toSavedPhoto(): SavedPhoto? {
+    val uri = get<String>(SavedPhotoKeys.URI) ?: return null
+    val pulseRate = get<Double>(SavedPhotoKeys.PULSE) ?: return null
+    val breathingRate = get<Double>(SavedPhotoKeys.BREATHING) ?: return null
+    val capturedAtMillis = get<Long>(SavedPhotoKeys.CAPTURED_AT) ?: return null
+    val readingAtMillis = get<Long>(SavedPhotoKeys.READING_AT) ?: capturedAtMillis
+    return SavedPhoto(
+        uri = Uri.parse(uri),
+        reading = VitalsReading(
+            pulseRateBpm = pulseRate,
+            breathingRateBpm = breathingRate,
+            observedAtMillis = readingAtMillis,
+        ),
+        capturedAtMillis = capturedAtMillis,
+    )
+}

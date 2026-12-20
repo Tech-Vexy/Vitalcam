@@ -1,0 +1,30 @@
+package com.vitalcam.app.data.history
+
+import com.vitalcam.app.data.local.PhotoEntryDao
+import com.vitalcam.app.data.local.PhotoEntryEntity
+import com.vitalcam.app.data.local.toSavedPhoto
+import com.vitalcam.app.data.photo.SavedPhoto
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class HistoryRepository(
+    private val photoEntryDao: PhotoEntryDao,
+) {
+    fun observeEntries(): Flow<List<PhotoEntryEntity>> = photoEntryDao.observeAll()
+
+    fun observePhoto(entryId: Long): Flow<SavedPhoto?> = photoEntryDao.observeById(entryId)
+        .map { entry -> entry?.toSavedPhoto() }
+
+    suspend fun save(photo: SavedPhoto): Long = photoEntryDao.insert(
+        PhotoEntryEntity(
+            photoUri = photo.uri.toString(),
+            pulseRateBpm = requireNotNull(photo.reading.pulseRateBpm),
+            breathingRateBpm = requireNotNull(photo.reading.breathingRateBpm),
+            capturedAtMillis = photo.capturedAtMillis,
+        ),
+    )
+
+    suspend fun delete(entryId: Long) {
+        photoEntryDao.deleteById(entryId)
+    }
+}

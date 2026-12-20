@@ -1,0 +1,75 @@
+package com.vitalcam.app.feature.result
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.vitalcam.app.R
+import com.vitalcam.app.data.photo.PhotoBadgeFormatter
+import com.vitalcam.app.data.photo.SavedPhoto
+
+@Composable
+fun ResultScreen(
+    photo: SavedPhoto,
+    historyWarning: Boolean,
+    onShare: () -> Unit,
+    onRetake: () -> Unit,
+    onOpenGallery: () -> Unit,
+) {
+    val labels = PhotoBadgeFormatter.format(photo.reading, photo.capturedAtMillis)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.result_title), style = MaterialTheme.typography.headlineMedium)
+        AsyncImage(
+            model = photo.uri,
+            contentDescription = stringResource(R.string.saved_photo_description),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        )
+        Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
+        Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
+        Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
+        if (historyWarning) {
+            Text(
+                text = stringResource(R.string.history_save_warning),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Button(onClick = onShare, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.share_photo))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = onRetake) {
+                Text(stringResource(R.string.retake_photo))
+            }
+            OutlinedButton(onClick = onOpenGallery) {
+                Text(stringResource(R.string.open_gallery))
+            }
+        }
+        Text(
+            text = stringResource(R.string.wellness_disclaimer),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}

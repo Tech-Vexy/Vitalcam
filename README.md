@@ -9,12 +9,13 @@ VitalCam is a Kotlin/Jetpack Compose Android wellbeing diary for the Presage Sma
 - High-contrast timestamped badge, MediaStore save, result screen, and Android share sheet.
 - Local Room history, gallery/detail views, simple recent-trend chart, and entry deletion.
 - Runtime camera permission and recoverable setup/measurement/save errors.
+- Demo mode: without a SmartSpectra API key the app emits simulated pulse and breathing readings so the full capture, save, and gallery flow can be tried on an emulator.
 
 ## Requirements and setup
 
 - Android Studio with JDK 17 and Android SDK platform 36.1 (API 36, extension 1).
 - The Gradle wrapper uses Gradle 8.13; a physical Android 9+ device with a front camera is required for measurement acceptance.
-- A Presage SmartSpectra API key and network access for SDK authentication/model setup. A stable phone support is recommended for breathing measurement; handheld camera motion can reduce signal quality.
+- A Presage SmartSpectra API key and network access for SDK authentication/model setup for real measurements. Without a key the app runs in demo mode with simulated readings. A stable phone support is recommended for breathing measurement; handheld camera motion can reduce signal quality.
 
 1. Register for an API key in the [Presage developer portal](https://physiology.presagetech.com/auth/register).
 2. Add `SMARTSPECTRA_API_KEY=your_key` to the root `local.properties`. If Android Studio already created the file, preserve its `sdk.dir` entry; otherwise copy `local.properties.example` first.

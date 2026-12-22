@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">VitalCam</string>
     <string name="api_key_missing">Add SMARTSPECTRA_API_KEY to local.properties to enable SmartSpectra measurements.</string>
+    <string name="demo_mode_notice">Demo mode: pulse and breathing readings are simulated because no SmartSpectra API key is configured.</string>
     <string name="bootstrap_message">Camera and SmartSpectra are ready. Hold still while your readings are measured.</string>
     <string name="open_gallery">Open gallery</string>
     <string name="camera_permission_required">VitalCam needs camera access to preview and measure pulse and breathing.</string>

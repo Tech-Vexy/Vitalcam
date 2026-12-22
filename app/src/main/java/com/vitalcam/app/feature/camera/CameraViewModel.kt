@@ -2,9 +2,11 @@ package com.vitalcam.app.feature.camera
 
 import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
+import com.vitalcam.app.BuildConfig
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vitalcam.app.data.photo.SavedPhoto
+import com.vitalcam.app.data.vitals.DemoVitalsRepository
 import com.vitalcam.app.data.vitals.SmartSpectraVitalsRepository
 import com.vitalcam.app.data.vitals.VitalsRepository
 import com.vitalcam.app.data.vitals.VitalsSnapshot
@@ -36,7 +38,11 @@ class CameraViewModel(
     )
 
     constructor() : this(
-        SmartSpectraVitalsRepository(),
+        if (BuildConfig.SMARTSPECTRA_API_KEY.isBlank()) {
+            DemoVitalsRepository()
+        } else {
+            SmartSpectraVitalsRepository()
+        },
         DEFAULT_COUNTDOWN_SECONDS,
         DEFAULT_MEASUREMENT_TIMEOUT_MILLIS,
     )

@@ -354,7 +354,7 @@ fun CameraScreen(
             }
         } else {
             Button(
-                enabled = uiState.phase != CameraPhase.IDLE || !cameraPermissionGranted || BuildConfig.SMARTSPECTRA_API_KEY.isNotBlank(),
+                enabled = uiState.phase != CameraPhase.IDLE || cameraPermissionGranted,
                 onClick = {
                     when (uiState.phase) {
                         CameraPhase.IDLE -> {
@@ -465,7 +465,7 @@ private fun CameraUiState.guidanceText(): String = when (phase) {
         CameraGuidance.STEADY -> stringResource(R.string.steady_guidance)
     }
     CameraPhase.IDLE -> if (BuildConfig.SMARTSPECTRA_API_KEY.isBlank()) {
-        stringResource(R.string.api_key_missing)
+        stringResource(R.string.demo_mode_notice)
     } else {
         stringResource(R.string.bootstrap_message)
     }

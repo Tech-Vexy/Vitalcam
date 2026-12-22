@@ -1,5 +1,6 @@
 package com.vitalcam.app.feature.result
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,9 @@ fun ResultScreen(
     onRetake: () -> Unit,
     onOpenGallery: () -> Unit,
 ) {
+    // Returning to the camera after the save flow must recreate it cleanly;
+    // the underlying camera entry no longer has its captured bitmap in memory.
+    BackHandler(onBack = onRetake)
     val labels = PhotoBadgeFormatter.format(photo.reading, photo.capturedAtMillis)
     Column(
         modifier = Modifier

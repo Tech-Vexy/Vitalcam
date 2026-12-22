@@ -30,6 +30,7 @@ import com.vitalcam.app.feature.detail.DetailScreen
 import com.vitalcam.app.feature.gallery.GalleryScreen
 import com.vitalcam.app.feature.placeholder.PlaceholderScreen
 import com.vitalcam.app.feature.result.ResultScreen
+import kotlinx.coroutines.flow.map
 
 private object Routes {
     const val CAMERA = "camera"
@@ -37,6 +38,11 @@ private object Routes {
     const val GALLERY = "gallery"
     const val DETAIL = "detail"
     const val DETAIL_WITH_ID = "detail/{entryId}"
+}
+
+private sealed interface EntryLoadState {
+    data object Loading : EntryLoadState
+    data class Loaded(val photo: SavedPhoto?) : EntryLoadState
 }
 
 private object SavedPhotoKeys {
@@ -123,21 +129,32 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             arguments = listOf(navArgument("entryId") { type = NavType.LongType }),
         ) { entry ->
             val entryId = entry.arguments?.getLong("entryId") ?: -1L
-            val entryFlow = remember(historyRepository, entryId) { historyRepository.observePhoto(entryId) }
-            val entryState = entryFlow.collectAsStateWithLifecycle(initialValue = null)
-            val photo = entryState.value
-            if (photo == null) {
-                PlaceholderScreen(title = stringResource(R.string.entry_not_found))
-            } else {
-                DetailScreen(
-                    photo = photo,
-                    onBack = { navController.popBackStack() },
-                    onDelete = {
-                        photoRepository.delete(photo.uri)
-                        historyRepository.delete(entryId)
-                        navController.popBackStack()
-                    },
-                )
+            val entryFlow = remember(historyRepository, entryId) {
+                historyRepository.observePhoto(entryId).map { EntryLoadState.Loaded(it) }
+            }
+            val entryState = entryFlow.collectAsStateWithLifecycle<EntryLoadState>(
+                initialValue = EntryLoadState.Loading,
+            )
+            when (val loadState = entryState.value) {
+                EntryLoadState.Loading -> {
+                    PlaceholderScreen(title = stringResource(R.string.loading_entry))
+                }
+                is EntryLoadState.Loaded -> {
+                    val photo = loadState.photo
+                    if (photo == null) {
+                        PlaceholderScreen(title = stringResource(R.string.entry_not_found))
+                    } else {
+                        DetailScreen(
+                            photo = photo,
+                            onBack = { navController.popBackStack() },
+                            onDelete = {
+                                photoRepository.delete(photo.uri)
+                                historyRepository.delete(entryId)
+                                navController.popBackStack()
+                            },
+                        )
+                    }
+                }
             }
         }
     }

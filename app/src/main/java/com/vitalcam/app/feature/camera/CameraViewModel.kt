@@ -1,5 +1,6 @@
 package com.vitalcam.app.feature.camera
 
+import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -136,15 +137,26 @@ class CameraViewModel(
     }
 
     fun onCameraError(message: String) {
+        if (mutableUiState.value.phase == CameraPhase.CAPTURED || mutableUiState.value.phase == CameraPhase.SAVED) {
+            return
+        }
         failMeasurement(message)
     }
 
-    fun onCaptureSucceeded(capturedAtMillis: Long = System.currentTimeMillis()) {
-        if (mutableUiState.value.phase != CameraPhase.CAPTURING) return
+    fun onCaptureSucceeded(
+        capturedAtMillis: Long = System.currentTimeMillis(),
+        photo: Bitmap? = null,
+    ) {
+        if (mutableUiState.value.phase != CameraPhase.CAPTURING) {
+            // The capture finished after the user cancelled or changed phase.
+            photo?.recycle()
+            return
+        }
         mutableUiState.update {
             it.copy(
                 phase = CameraPhase.CAPTURED,
                 capturedAtMillis = capturedAtMillis,
+                capturedPhoto = photo,
                 errorMessage = null,
             )
         }
@@ -153,11 +165,16 @@ class CameraViewModel(
 
     fun onPhotoSaved(photo: SavedPhoto) {
         if (mutableUiState.value.phase == CameraPhase.CAPTURED) {
-            mutableUiState.update { it.copy(phase = CameraPhase.SAVED, savedPhoto = photo) }
+            // The saved image is now on disk and shown from its URI; release the in-memory copy.
+            mutableUiState.update {
+                it.copy(phase = CameraPhase.SAVED, savedPhoto = photo, capturedPhoto = null)
+            }
         }
     }
 
     fun onCaptureFailed(message: String) {
+        val phase = mutableUiState.value.phase
+        if (phase != CameraPhase.MEASURING && phase != CameraPhase.CAPTURING) return
         failMeasurement(message)
     }
 

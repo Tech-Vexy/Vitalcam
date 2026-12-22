@@ -1,7 +1,6 @@
 package com.vitalcam.app.feature.camera
 
 import androidx.camera.core.ImageProxy
-import com.vitalcam.app.data.photo.SavedPhoto
 import com.vitalcam.app.data.vitals.VitalsReading
 
 data class CameraQualitySample(
@@ -31,6 +30,7 @@ data class CameraUiState(
     val guidance: CameraGuidance = CameraGuidance.WAITING,
     val reading: VitalsReading? = null,
     val capturedAtMillis: Long? = null,
+    val capturedPhoto: Bitmap? = null,
     val savedPhoto: SavedPhoto? = null,
     val errorMessage: String? = null,
 )

@@ -36,7 +36,13 @@
     <string name="saved_photo_description">Saved VitalCam photo stamped with pulse and breathing readings</string>
     <string name="legacy_storage_permission_denied">Allow storage access to save photos on Android 9.</string>
     <string name="photo_save_failed">Photo could not be saved</string>
+    <string name="camera_start_failed">Unable to start the front camera.</string>
+    <string name="capture_not_ready">The camera is not ready to capture a photo. Try again.</string>
+    <string name="capture_decode_failed">VitalCam could not decode the captured photo. Please try again.</string>
+    <string name="capture_failed">The photo could not be captured. Try again.</string>
+    <string name="delete_failed_fallback">VitalCam could not delete this entry.</string>
     <string name="missing_vitals_for_save">Both pulse and breathing readings are needed to save a photo.</string>
+    <string name="missing_photo_for_save">The captured photo is no longer available. Please retake it.</string>
     <string name="gallery_empty">No VitalCam entries yet. Save a photo after a measurement to start your wellbeing diary.</string>
     <string name="trends_title">Recent trends</string>
     <string name="pulse_label">Pulse</string>
@@ -46,6 +52,7 @@
     <string name="gallery_photo_description">Saved VitalCam photo</string>
     <string name="back_to_gallery">Back to gallery</string>
     <string name="entry_not_found">This VitalCam entry is no longer available.</string>
+    <string name="loading_entry">Loading entry…</string>
     <string name="history_save_warning">Photo saved, but it could not be added to your in-app history.</string>
     <string name="delete_entry">Delete entry</string>
     <string name="delete_entry_confirmation">This deletes the saved photo from your gallery and removes its vitals from VitalCam history. This cannot be undone.</string>

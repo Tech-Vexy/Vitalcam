@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,9 +45,11 @@ fun GalleryScreen(
     historyRepository: HistoryRepository,
     onEntryClick: (Long) -> Unit,
 ) {
-    val entries by remember(historyRepository) {
+    // Null means Room has not emitted the first list yet, so the empty state does not flash.
+    val entriesState = remember(historyRepository) {
         historyRepository.observeEntries()
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    }.collectAsStateWithLifecycle<List<PhotoEntryEntity>?>(initialValue = null)
+    val entries = entriesState.value
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
@@ -54,7 +57,11 @@ fun GalleryScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             style = MaterialTheme.typography.headlineMedium,
         )
-        if (entries.isEmpty()) {
+        if (entries == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (entries.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.gallery_empty))
             }
@@ -75,7 +82,8 @@ fun GalleryScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onEntryClick(entry.id) },
+                            .clickable { onEntryClick(entry.id) }
+                            .semantics(mergeDescendants = true) {},
                     ) {
                         Column {
                             AsyncImage(

@@ -83,7 +83,6 @@ fun CameraScreen(
     }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var permissionDenied by remember { mutableStateOf(false) }
     var captureInProgress by remember { mutableStateOf(false) }
     var savingPhoto by remember { mutableStateOf(false) }
@@ -96,7 +95,10 @@ fun CameraScreen(
 
     fun savePhoto() {
         if (savingPhoto) return
-        val bitmap = capturedBitmap ?: return
+        val bitmap = uiState.capturedPhoto ?: run {
+            saveErrorMessage = context.getString(R.string.missing_photo_for_save)
+            return
+        }
         val reading = uiState.reading ?: run {
             saveErrorMessage = context.getString(R.string.missing_vitals_for_save)
             return
@@ -186,7 +188,9 @@ fun CameraScreen(
                     imageCapture = capture
                 } catch (error: Exception) {
                     runCatching { providerFuture.get().unbindAll() }
-                    cameraViewModel.onCameraError(error.message ?: "Unable to start the front camera.")
+                    cameraViewModel.onCameraError(
+                        error.message ?: context.getString(R.string.camera_start_failed),
+                    )
                 }
             }, mainExecutor)
         }
@@ -198,13 +202,11 @@ fun CameraScreen(
         }
     }
 
-    DisposableEffect(cameraExecutor, cameraViewModel) {
+    DisposableEffect(cameraExecutor) {
         onDispose {
-            if (cameraViewModel.uiState.value.phase == CameraPhase.MEASURING ||
-                cameraViewModel.uiState.value.phase == CameraPhase.CAPTURING
-            ) {
-                cameraViewModel.cancelMeasurement()
-            }
+            // The ViewModel's onCleared() cancels an in-flight measurement when this
+            // destination is popped. Do not cancel here: a configuration change disposes
+            // this composition while the ViewModel (and measurement) should survive.
             cameraExecutor.shutdown()
         }
     }
@@ -215,11 +217,9 @@ fun CameraScreen(
             return@LaunchedEffect
         }
         if (captureInProgress) return@LaunchedEffect
-        val capture = imageCapture
-        if (capture == null) {
-            cameraViewModel.onCaptureFailed("The camera is not ready to capture a photo. Try again.")
-            return@LaunchedEffect
-        }
+        // Wait for the camera to finish rebinding (for example after a rotation)
+        // instead of failing a capture that is still pending.
+        val capture = imageCapture ?: return@LaunchedEffect
 
         captureInProgress = true
         capture.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
@@ -251,10 +251,9 @@ fun CameraScreen(
                 mainExecutor.execute {
                     if (bitmap == null) {
                         captureInProgress = false
-                        cameraViewModel.onCaptureFailed("VitalCam could not decode the captured photo. Please try again.")
+                        cameraViewModel.onCaptureFailed(context.getString(R.string.capture_decode_failed))
                     } else {
-                        capturedBitmap = bitmap
-                        cameraViewModel.onCaptureSucceeded()
+                        cameraViewModel.onCaptureSucceeded(photo = bitmap)
                     }
                 }
             }
@@ -262,7 +261,9 @@ fun CameraScreen(
             override fun onError(exception: ImageCaptureException) {
                 mainExecutor.execute {
                     captureInProgress = false
-                    cameraViewModel.onCaptureFailed(exception.message ?: "The photo could not be captured. Try again.")
+                    cameraViewModel.onCaptureFailed(
+                        exception.message ?: context.getString(R.string.capture_failed),
+                    )
                 }
             }
         })
@@ -307,7 +308,7 @@ fun CameraScreen(
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
-            capturedBitmap
+            uiState.capturedPhoto
                 ?.takeIf { uiState.phase == CameraPhase.CAPTURED || uiState.phase == CameraPhase.SAVED }
                 ?.let { bitmap ->
                     Image(
@@ -345,7 +346,6 @@ fun CameraScreen(
                 }
                 OutlinedButton(
                     onClick = {
-                        capturedBitmap = null
                         cameraViewModel.startOver()
                     },
                 ) {
@@ -358,13 +358,11 @@ fun CameraScreen(
                 onClick = {
                     when (uiState.phase) {
                         CameraPhase.IDLE -> {
-                            capturedBitmap = null
                             if (cameraPermissionGranted) cameraViewModel.startMeasurement(true)
                             else permissionLauncher.launch(Manifest.permission.CAMERA)
                         }
                         CameraPhase.MEASURING, CameraPhase.CAPTURING -> cameraViewModel.cancelMeasurement()
                         CameraPhase.CAPTURED, CameraPhase.SAVED -> {
-                            capturedBitmap = null
                             cameraViewModel.startOver()
                         }
                         CameraPhase.ERROR -> cameraViewModel.dismissError()

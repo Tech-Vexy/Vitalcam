@@ -38,6 +38,7 @@ fun DetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    val deleteFailedFallback = stringResource(R.string.delete_failed_fallback)
     val labels = PhotoBadgeFormatter.format(photo.reading, photo.capturedAtMillis)
     Column(
         modifier = Modifier
@@ -95,7 +96,7 @@ fun DetailScreen(
                                 } catch (error: Exception) {
                                     deleting = false
                                     confirmDelete = false
-                                    deleteError = error.message ?: "VitalCam could not delete this entry."
+                                    deleteError = error.message ?: deleteFailedFallback
                                 }
                             }
                         }

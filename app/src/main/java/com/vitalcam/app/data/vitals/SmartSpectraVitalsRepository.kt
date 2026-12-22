@@ -22,6 +22,7 @@ class SmartSpectraVitalsRepository(
 ) : VitalsRepository {
     private val mutableSnapshot = MutableStateFlow(VitalsSnapshot())
     private val lifecycleMutex = Mutex()
+    @Volatile
     private var customInput: CustomInput? = null
 
     override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot.asStateFlow()
@@ -72,13 +73,13 @@ class SmartSpectraVitalsRepository(
     }
 
     override suspend fun start() = lifecycleMutex.withLock {
+        mutableSnapshot.value = VitalsSnapshot()
         if (apiKey.isBlank()) {
             mutableSnapshot.update { it.copy(errorMessage = "SmartSpectra API key is missing. Add SMARTSPECTRA_API_KEY to local.properties.") }
             throw IllegalStateException("SmartSpectra API key is missing.")
         }
 
         try {
-            mutableSnapshot.value = VitalsSnapshot()
             sdk.config.apiKey = apiKey
             sdk.config.requestedMetrics = SmartSpectraConfig.breathingMetrics + SmartSpectraConfig.cardioMetrics
             sdk.config.enableTelemetry = false

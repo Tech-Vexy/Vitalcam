@@ -48,6 +48,7 @@
     <string name="pulse_label">Pulse</string>
     <string name="breathing_label">Breathing</string>
     <string name="trend_needs_more_entries">Save at least two entries to see a trend.</string>
+    <string name="trend_averages">Recent averages — Pulse %1$d bpm · Breathing %2$d /min</string>
     <string name="trend_chart_description">Recent measurements from oldest to newest. Pulse in beats per minute: %1$s. Breathing in breaths per minute: %2$s. Each line uses its own vertical scale.</string>
     <string name="gallery_photo_description">Saved VitalCam photo</string>
     <string name="back_to_gallery">Back to gallery</string>

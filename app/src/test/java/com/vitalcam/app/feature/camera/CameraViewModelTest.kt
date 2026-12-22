@@ -97,6 +97,27 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun staleReadingsDoNotTriggerCapture() = runTest {
+        val repository = FakeVitalsRepository()
+        val viewModel = own(CameraViewModel(repository, countdownSeconds = 1, measurementTimeoutMillis = 10_000))
+
+        viewModel.startMeasurement(cameraPermissionGranted = true)
+        runCurrent()
+
+        repository.emit(
+            reading = VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0),
+            updatedAtMillis = System.currentTimeMillis() - 60_000,
+        )
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(CameraPhase.MEASURING, viewModel.uiState.value.phase)
+
+        repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0))
+        runCurrent()
+        assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+    }
+
+    @Test
     fun missingReadingsTimeoutToAnActionableError() = runTest {
         val repository = FakeVitalsRepository()
         val viewModel = own(CameraViewModel(repository, countdownSeconds = 0, measurementTimeoutMillis = 1_000))
@@ -134,8 +155,14 @@ class CameraViewModelTest {
 
         override fun close() = Unit
 
-        fun emit(reading: VitalsReading) {
-            mutableSnapshot.value = mutableSnapshot.value.copy(reading = reading)
+        fun emit(
+            reading: VitalsReading,
+            updatedAtMillis: Long = System.currentTimeMillis(),
+        ) {
+            mutableSnapshot.value = mutableSnapshot.value.copy(
+                reading = reading,
+                updatedAtMillis = updatedAtMillis,
+            )
         }
     }
 

@@ -1,6 +1,8 @@
 package com.vitalcam.app.feature.camera
 
+import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
+import com.vitalcam.app.data.photo.SavedPhoto
 import com.vitalcam.app.data.vitals.VitalsReading
 
 data class CameraQualitySample(

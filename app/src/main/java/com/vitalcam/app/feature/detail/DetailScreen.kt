@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 fun DetailScreen(
     photo: SavedPhoto,
     onBack: () -> Unit,
+    onShare: () -> Unit,
     onDelete: suspend () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -63,6 +64,13 @@ fun DetailScreen(
             text = stringResource(R.string.wellness_disclaimer),
             style = MaterialTheme.typography.bodySmall,
         )
+        OutlinedButton(
+            onClick = onShare,
+            enabled = !deleting,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.share_photo))
+        }
         Button(onClick = onBack, enabled = !deleting, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.back_to_gallery))
         }

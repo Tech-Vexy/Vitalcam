@@ -132,6 +132,14 @@ private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
             Text(stringResource(R.string.pulse_label), color = pulseColor, style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.breathing_label), color = breathingColor, style = MaterialTheme.typography.bodySmall)
         }
+        if (entries.isNotEmpty()) {
+            val averagePulse = entries.map { it.pulseRateBpm }.average().roundToInt()
+            val averageBreathing = entries.map { it.breathingRateBpm }.average().roundToInt()
+            Text(
+                text = stringResource(R.string.trend_averages, averagePulse, averageBreathing),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (entries.size < 2) {
             Text(stringResource(R.string.trend_needs_more_entries), style = MaterialTheme.typography.bodySmall)
         } else {

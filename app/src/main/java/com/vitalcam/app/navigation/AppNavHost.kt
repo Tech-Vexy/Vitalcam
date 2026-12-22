@@ -1,6 +1,7 @@
 package com.vitalcam.app.navigation
 
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
@@ -97,17 +98,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                 ResultScreen(
                     photo = savedPhoto,
                     historyWarning = historyWarning,
-                    onShare = {
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/jpeg"
-                            putExtra(Intent.EXTRA_STREAM, savedPhoto.uri)
-                            clipData = ClipData.newUri(context.contentResolver, "VitalCam photo", savedPhoto.uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(
-                            Intent.createChooser(sendIntent, context.getString(R.string.share_chooser_title)),
-                        )
-                    },
+                    onShare = { shareSavedPhoto(context, savedPhoto) },
                     onRetake = {
                         navController.navigate(Routes.CAMERA) {
                             popUpTo(Routes.CAMERA) { inclusive = true }
@@ -147,6 +138,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                         DetailScreen(
                             photo = photo,
                             onBack = { navController.popBackStack() },
+                            onShare = { shareSavedPhoto(context, photo) },
                             onDelete = {
                                 photoRepository.delete(photo.uri)
                                 historyRepository.delete(entryId)
@@ -158,6 +150,18 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             }
         }
     }
+}
+
+private fun shareSavedPhoto(context: Context, photo: SavedPhoto) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/jpeg"
+        putExtra(Intent.EXTRA_STREAM, photo.uri)
+        clipData = ClipData.newUri(context.contentResolver, "VitalCam photo", photo.uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        Intent.createChooser(sendIntent, context.getString(R.string.share_chooser_title)),
+    )
 }
 
 private fun SavedStateHandle.toSavedPhoto(): SavedPhoto? {

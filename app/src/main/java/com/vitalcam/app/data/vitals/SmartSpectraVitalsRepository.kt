@@ -24,40 +24,52 @@ class SmartSpectraVitalsRepository(
     private val lifecycleMutex = Mutex()
     @Volatile
     private var customInput: CustomInput? = null
+    private var lastPulseStableAtMillis = 0L
+    private var lastBreathingStableAtMillis = 0L
+    private var lastPublishedAtMillis = 0L
 
     override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot.asStateFlow()
 
     private val metricsObserver = Observer<MetricsProto.Metrics?> { metrics ->
-        if (metrics != null) {
-            val pulseSample = metrics.cardio.pulseRateList.lastOrNull {
-                it.stable && it.value in 40f..110f
-            }
-            val breathingSample = metrics.breathing.rateList.lastOrNull {
-                it.stable && it.value in 5f..40f
-            }
-            val pulseRate = pulseSample?.value?.toDouble()
-            val breathingRate = breathingSample?.value?.toDouble()
-            val sampleTimestampMillis = listOfNotNull(
-                pulseSample?.timestamp?.takeIf { it > 0 },
-                breathingSample?.timestamp?.takeIf { it > 0 },
-            ).maxOrNull()?.div(1_000)
+        if (metrics == null) return@Observer
+        val now = System.currentTimeMillis()
+        val pulseSample = metrics.cardio.pulseRateList.lastOrNull {
+            it.stable && it.value in PULSE_RANGE
+        }
+        val breathingSample = metrics.breathing.rateList.lastOrNull {
+            it.stable && it.value in BREATHING_RANGE
+        }
+        if (pulseSample != null) lastPulseStableAtMillis = now
+        if (breathingSample != null) lastBreathingStableAtMillis = now
 
-            if (pulseRate != null || breathingRate != null) {
-                mutableSnapshot.update { current ->
-                    val previous = current.reading ?: VitalsReading(
-                        observedAtMillis = sampleTimestampMillis ?: System.currentTimeMillis(),
-                    )
-                    current.copy(
-                        reading = previous.copy(
-                            pulseRateBpm = pulseRate ?: previous.pulseRateBpm,
-                            breathingRateBpm = breathingRate ?: previous.breathingRateBpm,
-                            observedAtMillis = sampleTimestampMillis?.let { maxOf(previous.observedAtMillis, it) }
-                                ?: previous.observedAtMillis,
-                        ),
-                        errorMessage = null,
-                    )
-                }
-            }
+        val previous = mutableSnapshot.value.reading
+        // Carry a metric forward only while its stable samples are recent, so a
+        // stale pulse cannot be paired with a fresh breathing rate (and vice versa).
+        val pulseRate = pulseSample?.value?.toDouble()
+            ?: previous?.pulseRateBpm?.takeIf { now - lastPulseStableAtMillis <= MAX_METRIC_AGE_MILLIS }
+        val breathingRate = breathingSample?.value?.toDouble()
+            ?: previous?.breathingRateBpm?.takeIf { now - lastBreathingStableAtMillis <= MAX_METRIC_AGE_MILLIS }
+        if (pulseRate == null && breathingRate == null) return@Observer
+
+        val sampleTimestampMillis = listOfNotNull(
+            pulseSample?.timestamp?.takeIf { it > 0 },
+            breathingSample?.timestamp?.takeIf { it > 0 },
+        ).maxOrNull()?.div(1_000)
+        val base = previous ?: VitalsReading(
+            observedAtMillis = sampleTimestampMillis ?: now,
+        )
+        val reading = base.copy(
+            pulseRateBpm = pulseRate,
+            breathingRateBpm = breathingRate,
+            observedAtMillis = sampleTimestampMillis?.let { maxOf(base.observedAtMillis, it) }
+                ?: base.observedAtMillis,
+        )
+        if (reading == previous && now - lastPublishedAtMillis < PUBLISH_INTERVAL_MILLIS) {
+            return@Observer
+        }
+        lastPublishedAtMillis = now
+        mutableSnapshot.update {
+            it.copy(reading = reading, errorMessage = null, updatedAtMillis = now)
         }
     }
 
@@ -74,6 +86,9 @@ class SmartSpectraVitalsRepository(
 
     override suspend fun start() = lifecycleMutex.withLock {
         mutableSnapshot.value = VitalsSnapshot()
+        lastPulseStableAtMillis = 0L
+        lastBreathingStableAtMillis = 0L
+        lastPublishedAtMillis = 0L
         if (apiKey.isBlank()) {
             mutableSnapshot.update { it.copy(errorMessage = "SmartSpectra API key is missing. Add SMARTSPECTRA_API_KEY to local.properties.") }
             throw IllegalStateException("SmartSpectra API key is missing.")
@@ -145,5 +160,12 @@ class SmartSpectraVitalsRepository(
     override fun close() {
         sdk.metrics.removeObserver(metricsObserver)
         sdk.error.removeObserver(errorObserver)
+    }
+
+    private companion object {
+        val PULSE_RANGE = 40f..110f
+        val BREATHING_RANGE = 5f..40f
+        const val MAX_METRIC_AGE_MILLIS = 30_000L
+        const val PUBLISH_INTERVAL_MILLIS = 2_000L
     }
 }

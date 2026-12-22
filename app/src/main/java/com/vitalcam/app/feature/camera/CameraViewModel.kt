@@ -19,9 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -89,12 +87,16 @@ class CameraViewModel(
                         }
                     }
                 }
-                val reading = withTimeout(measurementTimeoutMillis) {
-                    vitalsRepository.snapshot
-                        .map { it.reading }
-                        .filterNotNull()
-                        .first { it.pulseRateBpm != null && it.breathingRateBpm != null }
+                val snapshot = withTimeout(measurementTimeoutMillis) {
+                    vitalsRepository.snapshot.first { candidate ->
+                        val candidateReading = candidate.reading
+                        candidateReading != null &&
+                            candidateReading.pulseRateBpm != null &&
+                            candidateReading.breathingRateBpm != null &&
+                            System.currentTimeMillis() - candidate.updatedAtMillis <= MAX_READING_AGE_MILLIS
+                    }
                 }
+                val reading = requireNotNull(snapshot.reading)
                 mutableUiState.update { current ->
                     if (current.phase == CameraPhase.MEASURING) {
                         current.copy(phase = CameraPhase.CAPTURING, countdownSeconds = 0, reading = reading)
@@ -228,5 +230,6 @@ class CameraViewModel(
     private companion object {
         const val DEFAULT_COUNTDOWN_SECONDS = 3
         const val DEFAULT_MEASUREMENT_TIMEOUT_MILLIS = 60_000L
+        const val MAX_READING_AGE_MILLIS = 30_000L
     }
 }

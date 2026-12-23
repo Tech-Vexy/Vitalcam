@@ -1,38 +1,127 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Camera body -->
+    <!-- Soft diffused elevation shadow beneath the camera silhouette -->
+    <group android:translateY="2.0">
+        <path
+            android:fillColor="#24012021"
+            android:pathData="M46.2,34.5 L61.8,34.5 Q64.4,34.5 65.5,36.8 L67.1,40.1 Q67.8,41.5 69.4,41.5 L71.0,41.5 Q79.0,41.5 79.0,49.5 L79.0,64.5 Q79.0,72.5 71.0,72.5 L37.0,72.5 Q29.0,72.5 29.0,64.5 L29.0,49.5 Q29.0,41.5 37.0,41.5 L38.6,41.5 Q40.2,41.5 40.9,40.1 L42.5,36.8 Q43.6,34.5 46.2,34.5 Z"
+            android:strokeColor="#14012021"
+            android:strokeLineJoin="round"
+            android:strokeWidth="3.2" />
+    </group>
+
+    <!-- Sculpted camera body with seamless angled prism housing -->
+    <path android:pathData="M46.2,34.5 L61.8,34.5 Q64.4,34.5 65.5,36.8 L67.1,40.1 Q67.8,41.5 69.4,41.5 L71.0,41.5 Q79.0,41.5 79.0,49.5 L79.0,64.5 Q79.0,72.5 71.0,72.5 L37.0,72.5 Q29.0,72.5 29.0,64.5 L29.0,49.5 Q29.0,41.5 37.0,41.5 L38.6,41.5 Q40.2,41.5 40.9,40.1 L42.5,36.8 Q43.6,34.5 46.2,34.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="73"
+                android:startX="54"
+                android:startY="34"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#FFF2FBFA"
+                    android:offset="0.7" />
+                <item
+                    android:color="#FFD3EFEA"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Live sensor indicator dot -->
+    <path
+        android:fillColor="#FF12B5A7"
+        android:pathData="M71.5,48.0m-2.1,0a2.1,2.1 0,1 1,4.2 0a2.1,2.1 0,1 1,-4.2 0" />
+
+    <!-- Outer optical lens bezel ring -->
+    <path android:pathData="M54,57m-13.6,0a13.6,13.6 0,1 1,27.2 0a13.6,13.6 0,1 1,-27.2 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="66"
+                android:endY="69"
+                android:startX="42"
+                android:startY="45"
+                android:type="linear">
+                <item
+                    android:color="#FF0E605C"
+                    android:offset="0" />
+                <item
+                    android:color="#FF053334"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Deep optical glass lens core -->
+    <path android:pathData="M54,57m-11.3,0a11.3,11.3 0,1 1,22.6 0a11.3,11.3 0,1 1,-22.6 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="50"
+                android:centerY="51.5"
+                android:gradientRadius="14.5"
+                android:type="radial">
+                <item
+                    android:color="#FF1C8B84"
+                    android:offset="0" />
+                <item
+                    android:color="#FF063B3C"
+                    android:offset="0.58" />
+                <item
+                    android:color="#FF021C1E"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle upper-left glass reflection arc -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M32,46 L76,46 Q82,46 82,52 L82,70 Q82,76 76,76 L32,76 Q26,76 26,70 L26,52 Q26,46 32,46 Z"
-        android:strokeColor="#FFFFFFFF"
+        android:pathData="M46.3,53.2 A8.6,8.6 0,0 1,52.8 48.5"
+        android:strokeColor="#59FFFFFF"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="5" />
-    <!-- Camera top bump -->
+        android:strokeWidth="1.2" />
+
+    <!-- Subtle bioluminescent halo behind the pulse waveform -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M44,46 L44,38 Q44,32 50,32 L58,32 Q64,32 64,38 L64,46"
-        android:strokeColor="#FFFFFFFF"
+        android:pathData="M44.5,57.2 L48.1,57.2 L50.6,50.8 L54.2,63.2 L57.4,52.6 L59.6,57.2 L63.5,57.2"
+        android:strokeColor="#4A75F5E8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="5" />
-    <!-- Lens -->
+        android:strokeWidth="4.4" />
+
+    <!-- Crisp glowing pulse waveform inside the lens -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,40 a14,14 0 1,0 0.01,0"
-        android:strokeColor="#FFFFFFFF"
+        android:pathData="M44.5,57.2 L48.1,57.2 L50.6,50.8 L54.2,63.2 L57.4,52.6 L59.6,57.2 L63.5,57.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="5" />
-    <!-- Pulse / vitals glyph inside the lens -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M45,54 h4 l3,-6 l5,12 l3,-9 h4"
-        android:strokeColor="#FF7FD8C9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4" />
+        android:strokeWidth="2.4">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="63.5"
+                android:endY="57.2"
+                android:startX="44.5"
+                android:startY="57.2"
+                android:type="linear">
+                <item
+                    android:color="#FFD8FFFA"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0.5" />
+                <item
+                    android:color="#FF7BF2E6"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

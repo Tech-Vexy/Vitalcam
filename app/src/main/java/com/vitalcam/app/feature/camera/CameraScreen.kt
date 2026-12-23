@@ -962,7 +962,7 @@ private fun LastPhotoThumbnail(
                 contentDescription = stringResource(R.string.open_gallery),
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(10.dp),
+                    .padding(2.dp),
             )
         }
     }

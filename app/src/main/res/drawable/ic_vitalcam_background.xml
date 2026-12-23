@@ -1,0 +1,48 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rich emerald-teal diagonal base gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="94"
+                android:endY="100"
+                android:startX="14"
+                android:startY="10"
+                android:type="linear">
+                <item
+                    android:color="#FF19B0A4"
+                    android:offset="0" />
+                <item
+                    android:color="#FF00726C"
+                    android:offset="0.52" />
+                <item
+                    android:color="#FF033B3D"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft ambient radial glow behind the camera mark -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="50"
+                android:centerY="42"
+                android:gradientRadius="56"
+                android:type="radial">
+                <item
+                    android:color="#4A88F7EC"
+                    android:offset="0" />
+                <item
+                    android:color="#1A26B5AA"
+                    android:offset="0.5" />
+                <item
+                    android:color="#00000000"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

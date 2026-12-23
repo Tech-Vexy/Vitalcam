@@ -67,4 +67,7 @@
     <string name="wellness_disclaimer">VitalCam readings are informational wellness measurements only. They are not a diagnosis or a substitute for medical advice.</string>
     <string name="insight_title">AI insight</string>
     <string name="insight_generating">Generating insight…</string>
+    <string name="vitals_readout_format">%1$d bpm · %2$d /min</string>
+    <string name="measuring_vitals">Measuring vitals</string>
+    <string name="shutter_button_description">Take photo</string>
 </resources>

@@ -3,7 +3,6 @@ package com.vitalcam.app.feature.camera
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
@@ -18,7 +17,9 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +27,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,16 +47,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -59,16 +68,19 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.vitalcam.app.BuildConfig
+import coil3.compose.AsyncImage
 import com.vitalcam.app.R
+import com.vitalcam.app.data.history.HistoryRepository
 import com.vitalcam.app.data.photo.PhotoRepository
 import com.vitalcam.app.data.photo.SavedPhoto
-import com.vitalcam.app.ui.components.GlassCard
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 @Composable
 fun CameraScreen(
+    historyRepository: HistoryRepository,
     onOpenGallery: () -> Unit,
     onPhotoSaved: suspend (SavedPhoto) -> Unit,
     cameraViewModel: CameraViewModel = viewModel(),
@@ -78,6 +90,9 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     val photoRepository = remember(context) { PhotoRepository(context.applicationContext) }
     val uiState by cameraViewModel.uiState.collectAsStateWithLifecycle()
+    val entries by remember(historyRepository) {
+        historyRepository.observeEntries().map { it.firstOrNull() }
+    }.collectAsStateWithLifecycle(initialValue = null)
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     var cameraPermissionGranted by remember {
@@ -98,17 +113,19 @@ fun CameraScreen(
         permissionDenied = !granted
         canRequestPermissionAgain = !granted && (context as? Activity)
             ?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } == true
-        if (!granted) cameraViewModel.startMeasurement(cameraPermissionGranted = false)
     }
 
-    // Ask for camera access as soon as the screen appears instead of waiting
-    // for the user to tap start; Android only shows the dialog while it still
-    // can, otherwise the denial path below falls back to app settings.
+    // Ask for camera access as soon as the screen appears; once granted the
+    // ViewModel starts SmartSpectra immediately so models download and
+    // measurement runs in the background while the viewfinder is shown.
     LaunchedEffect(Unit) {
         if (!autoRequested && !cameraPermissionGranted) {
             autoRequested = true
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+    LaunchedEffect(cameraPermissionGranted) {
+        if (cameraPermissionGranted) cameraViewModel.startMeasurement(true)
     }
 
     fun savePhoto() {
@@ -117,7 +134,7 @@ fun CameraScreen(
             saveErrorMessage = context.getString(R.string.missing_photo_for_save)
             return
         }
-        val reading = uiState.reading ?: run {
+        val reading = uiState.captureReading ?: uiState.reading ?: run {
             saveErrorMessage = context.getString(R.string.missing_vitals_for_save)
             return
         }
@@ -130,10 +147,25 @@ fun CameraScreen(
                 onPhotoSaved(savedPhoto)
             } catch (error: Exception) {
                 saveErrorMessage = error.message ?: context.getString(R.string.photo_save_failed)
+                cameraViewModel.onSaveFailed()
             } finally {
                 savingPhoto = false
             }
         }
+    }
+
+    fun requestSavePhoto() {
+        if (photoRepository.hasRequiredStoragePermission()) {
+            savePhoto()
+        } else {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    // Captures are saved automatically — there is no save button. The phase
+    // flips to CAPTURED once the bitmap is ready, then we persist it.
+    LaunchedEffect(uiState.phase) {
+        if (uiState.phase == CameraPhase.CAPTURED) requestSavePhoto()
     }
 
     val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -156,18 +188,7 @@ fun CameraScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun requestSavePhoto() {
-        if (photoRepository.hasRequiredStoragePermission()) {
-            savePhoto()
-        } else {
-            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        }
-    }
-
-    val cameraActive = cameraPermissionGranted &&
-        uiState.phase != CameraPhase.CAPTURED &&
-        uiState.phase != CameraPhase.SAVED &&
-        uiState.phase != CameraPhase.ERROR
+    val cameraActive = cameraPermissionGranted && uiState.phase != CameraPhase.ERROR
 
     DisposableEffect(lifecycleOwner, cameraActive, previewView, cameraViewModel) {
         var provider: ProcessCameraProvider? = null
@@ -222,9 +243,9 @@ fun CameraScreen(
 
     DisposableEffect(cameraExecutor) {
         onDispose {
-            // The ViewModel's onCleared() cancels an in-flight measurement when this
-            // destination is popped. Do not cancel here: a configuration change disposes
-            // this composition while the ViewModel (and measurement) should survive.
+            // The ViewModel's onCleared() stops the measurement when this
+            // destination is popped. Do not stop here: a configuration change
+            // disposes this composition while the ViewModel should survive.
             cameraExecutor.shutdown()
         }
     }
@@ -287,114 +308,39 @@ fun CameraScreen(
         })
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineLarge,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            if (cameraPermissionGranted) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { viewContext ->
-                        PreviewView(viewContext).apply {
-                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            scaleType = PreviewView.ScaleType.FILL_CENTER
-                            previewView = this
-                        }
-                    },
-                )
-            } else {
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        if (cameraPermissionGranted) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    PreviewView(viewContext).apply {
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                        previewView = this
+                    }
+                },
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
                     text = if (permissionDenied) {
                         stringResource(R.string.camera_permission_denied)
                     } else {
                         stringResource(R.string.camera_permission_required)
                     },
-                    modifier = Modifier.align(Alignment.Center),
+                    color = Color.White,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyLarge,
                 )
-            }
-            uiState.capturedPhoto
-                ?.takeIf { uiState.phase == CameraPhase.CAPTURED || uiState.phase == CameraPhase.SAVED }
-                ?.let { bitmap ->
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = stringResource(R.string.captured_photo_description),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-        }
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = uiState.statusText(),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = uiState.guidanceText(),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-
-                uiState.reading?.let { reading ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Text(reading.pulseRateBpm?.let { stringResource(R.string.pulse_reading, it.toInt()) } ?: stringResource(R.string.pulse_unavailable))
-                        Text(reading.breathingRateBpm?.let { stringResource(R.string.breathing_reading, it.toInt()) } ?: stringResource(R.string.breathing_unavailable))
-                    }
-                }
-
-                if (uiState.phase == CameraPhase.CAPTURED) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = ::requestSavePhoto, enabled = !savingPhoto) {
-                            Text(stringResource(if (savingPhoto) R.string.saving_photo else R.string.save_photo))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                cameraViewModel.startOver()
-                            },
-                        ) {
-                            Text(stringResource(R.string.retake_photo))
-                        }
-                    }
-                } else {
-                    Button(
-                        enabled = uiState.phase != CameraPhase.IDLE || cameraPermissionGranted,
-                        onClick = {
-                            when (uiState.phase) {
-                                CameraPhase.IDLE -> {
-                                    if (cameraPermissionGranted) cameraViewModel.startMeasurement(true)
-                                    else permissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
-                                CameraPhase.MEASURING, CameraPhase.CAPTURING -> cameraViewModel.cancelMeasurement()
-                                CameraPhase.CAPTURED, CameraPhase.SAVED -> {
-                                    cameraViewModel.startOver()
-                                }
-                                CameraPhase.ERROR -> cameraViewModel.dismissError()
-                            }
-                        },
-                    ) {
-                        Text(uiState.buttonText(cameraPermissionGranted))
-                    }
-                }
-                if (!cameraPermissionGranted && permissionDenied) {
+                if (permissionDenied) {
                     if (canRequestPermissionAgain) {
-                        TextButton(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
                             Text(stringResource(R.string.grant_camera_permission))
                         }
                     }
@@ -409,21 +355,38 @@ fun CameraScreen(
                         Text(stringResource(R.string.open_app_settings))
                     }
                 }
-                OutlinedButton(
-                    onClick = {
-                        if (uiState.phase == CameraPhase.MEASURING || uiState.phase == CameraPhase.CAPTURING) {
-                            cameraViewModel.cancelMeasurement()
-                        }
-                        onOpenGallery()
-                    },
-                ) {
-                    Text(stringResource(R.string.open_gallery))
-                }
-                Text(
-                    text = stringResource(R.string.wellness_disclaimer),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall,
+            }
+        }
+
+        if (uiState.phase == CameraPhase.CAPTURING || uiState.phase == CameraPhase.CAPTURED || savingPhoto) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.35f)))
+        }
+
+        if (cameraPermissionGranted) {
+            VitalsChip(uiState = uiState, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LastPhotoThumbnail(
+                    photoUri = entries?.photoUri,
+                    onClick = onOpenGallery,
+                    modifier = Modifier.size(48.dp),
                 )
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                ShutterButton(
+                    enabled = uiState.phase == CameraPhase.MEASURING &&
+                        uiState.reading?.pulseRateBpm != null &&
+                        uiState.reading?.breathingRateBpm != null,
+                    onClick = { cameraViewModel.captureNow() },
+                    modifier = Modifier.size(76.dp),
+                )
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(48.dp))
             }
         }
     }
@@ -470,39 +433,115 @@ fun CameraScreen(
 }
 
 @Composable
-private fun CameraUiState.statusText(): String = when (phase) {
-    CameraPhase.IDLE -> stringResource(R.string.camera_ready)
-    CameraPhase.MEASURING -> if (countdownSeconds > 0) {
-        stringResource(R.string.hold_still_countdown, countdownSeconds)
-    } else {
-        stringResource(R.string.measurement_in_progress)
+private fun VitalsChip(
+    uiState: CameraUiState,
+    modifier: Modifier = Modifier,
+) {
+    val reading = uiState.reading
+    val pulse = reading?.pulseRateBpm
+    val breathing = reading?.breathingRateBpm
+    val hasVitals = pulse != null && breathing != null
+    val warning = when {
+        uiState.phase != CameraPhase.MEASURING -> null
+        uiState.guidance == CameraGuidance.ADD_LIGHT -> stringResource(R.string.add_light_guidance)
+        uiState.guidance == CameraGuidance.HOLD_STILL -> stringResource(R.string.hold_still_guidance)
+        else -> null
     }
-    CameraPhase.CAPTURING -> stringResource(R.string.capturing_photo)
-    CameraPhase.CAPTURED -> stringResource(R.string.photo_captured)
-    CameraPhase.SAVED -> stringResource(R.string.photo_saved)
-    CameraPhase.ERROR -> errorMessage.orEmpty()
+    if (!hasVitals && warning == null && uiState.phase != CameraPhase.MEASURING) return
+
+    Surface(
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Black.copy(alpha = 0.38f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            when {
+                hasVitals -> Text(
+                    text = stringResource(
+                        R.string.vitals_readout_format,
+                        pulse!!.roundToInt(),
+                        breathing!!.roundToInt(),
+                    ),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                uiState.phase == CameraPhase.MEASURING -> CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .semantics { contentDescription = stringResource(R.string.measuring_vitals) },
+                    strokeWidth = 2.dp,
+                    color = Color.White.copy(alpha = 0.85f),
+                    trackColor = Color.White.copy(alpha = 0.2f),
+                )
+            }
+            warning?.let {
+                Text(
+                    text = it,
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun CameraUiState.guidanceText(): String = when (phase) {
-    CameraPhase.MEASURING -> when (guidance) {
-        CameraGuidance.WAITING -> stringResource(R.string.waiting_for_camera_quality)
-        CameraGuidance.ADD_LIGHT -> stringResource(R.string.add_light_guidance)
-        CameraGuidance.HOLD_STILL -> stringResource(R.string.hold_still_guidance)
-        CameraGuidance.STEADY -> stringResource(R.string.steady_guidance)
+private fun LastPhotoThumbnail(
+    photoUri: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .background(Color.Black.copy(alpha = 0.3f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (photoUri != null) {
+            AsyncImage(
+                model = Uri.parse(photoUri),
+                contentDescription = stringResource(R.string.open_gallery),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.ic_vitalcam_foreground),
+                contentDescription = stringResource(R.string.open_gallery),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(10.dp),
+            )
+        }
     }
-    CameraPhase.IDLE -> if (BuildConfig.SMARTSPECTRA_API_KEY.isBlank()) {
-        stringResource(R.string.demo_mode_notice)
-    } else {
-        stringResource(R.string.bootstrap_message)
-    }
-    else -> stringResource(R.string.wellness_disclaimer)
 }
 
 @Composable
-private fun CameraUiState.buttonText(cameraPermissionGranted: Boolean): String = when (phase) {
-    CameraPhase.IDLE -> if (cameraPermissionGranted) stringResource(R.string.start_measurement) else stringResource(R.string.grant_camera_permission)
-    CameraPhase.MEASURING, CameraPhase.CAPTURING -> stringResource(R.string.cancel_measurement)
-    CameraPhase.CAPTURED, CameraPhase.SAVED -> stringResource(R.string.take_another_photo)
-    CameraPhase.ERROR -> stringResource(R.string.dismiss)
+private fun ShutterButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val alpha = if (enabled) 1f else 0.35f
+    val description = stringResource(R.string.shutter_button_description)
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .border(4.dp, Color.White.copy(alpha = alpha), CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(6.dp)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = alpha)),
+        )
+    }
 }

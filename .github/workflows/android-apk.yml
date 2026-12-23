@@ -25,8 +25,12 @@ jobs:
           if [ -n "$SMARTSPECTRA_API_KEY" ]; then
             echo "SMARTSPECTRA_API_KEY=$SMARTSPECTRA_API_KEY" >> local.properties
           fi
+          if [ -n "$NIM_API_KEY" ]; then
+            echo "NIM_API_KEY=$NIM_API_KEY" >> local.properties
+          fi
         env:
           SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
+          NIM_API_KEY: ${{ secrets.NIM_API_KEY }}
 
       - name: Build debug APK
         run: ./gradlew assembleDebug

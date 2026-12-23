@@ -1,6 +1,6 @@
 [versions]
 agp = "8.13.2"
-kotlin = "2.2.21"
+kotlin = "2.3.10"
 compose-bom = "2025.08.00"
 activity = "1.12.2"
 lifecycle = "2.10.0"
@@ -13,7 +13,8 @@ espresso = "3.7.0"
 coroutines = "1.10.2"
 coil = "3.3.0"
 room = "2.8.5"
-ksp = "2.2.21-2.0.5"
+ksp = "2.3.10"
+koog = "1.4.0"
 androidx-test-core = "1.7.0"
 guava = "33.4.8-android"
 
@@ -38,6 +39,8 @@ androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-runtime = { module = "androidx.compose.runtime:runtime" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation" }
 smartspectra = { module = "com.presagetech:smartspectra", version.ref = "smartspectra" }
+koog-openai-client = { module = "ai.koog:prompt-executor-openai-client", version.ref = "koog" }
+koog-http-client-okhttp = { module = "ai.koog:http-client-okhttp", version.ref = "koog" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }

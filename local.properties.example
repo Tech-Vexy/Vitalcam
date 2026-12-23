@@ -1,1 +1,3 @@
 SMARTSPECTRA_API_KEY=replace_with_your_presage_api_key
+NIM_API_KEY=replace_with_your_nvidia_nim_api_key
+NIM_MODEL=meta/llama-3.1-8b-instruct

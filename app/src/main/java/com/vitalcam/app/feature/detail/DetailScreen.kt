@@ -60,6 +60,12 @@ fun DetailScreen(
         Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
         Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
         Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
+        photo.insight?.let { insight ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.insight_title), style = MaterialTheme.typography.titleSmall)
+                Text(insight, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         Text(
             text = stringResource(R.string.wellness_disclaimer),
             style = MaterialTheme.typography.bodySmall,

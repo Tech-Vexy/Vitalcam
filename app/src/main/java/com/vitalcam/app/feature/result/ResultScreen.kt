@@ -26,6 +26,8 @@ import com.vitalcam.app.data.photo.SavedPhoto
 fun ResultScreen(
     photo: SavedPhoto,
     historyWarning: Boolean,
+    insight: String?,
+    insightPending: Boolean,
     onShare: () -> Unit,
     onRetake: () -> Unit,
     onOpenGallery: () -> Unit,
@@ -53,6 +55,15 @@ fun ResultScreen(
         Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
         Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
         Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
+        if (insight != null || insightPending) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.insight_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = insight ?: stringResource(R.string.insight_generating),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
         if (historyWarning) {
             Text(
                 text = stringResource(R.string.history_save_warning),

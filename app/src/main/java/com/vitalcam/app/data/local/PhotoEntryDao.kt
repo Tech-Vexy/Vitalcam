@@ -17,6 +17,12 @@ interface PhotoEntryDao {
     @Query("SELECT * FROM photo_entries WHERE id = :entryId LIMIT 1")
     fun observeById(entryId: Long): Flow<PhotoEntryEntity?>
 
+    @Query("SELECT * FROM photo_entries ORDER BY capturedAtMillis DESC, id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<PhotoEntryEntity>
+
+    @Query("UPDATE photo_entries SET insight = :insight WHERE id = :entryId")
+    suspend fun updateInsight(entryId: Long, insight: String)
+
     @Query("DELETE FROM photo_entries WHERE id = :entryId")
     suspend fun deleteById(entryId: Long)
 }

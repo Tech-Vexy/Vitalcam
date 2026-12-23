@@ -16,6 +16,12 @@ val localProperties = Properties().apply {
 val smartSpectraApiKey = localProperties.getProperty("SMARTSPECTRA_API_KEY", "")
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
+val nimApiKey = localProperties.getProperty("NIM_API_KEY", "")
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+val nimModel = localProperties.getProperty("NIM_MODEL", "meta/llama-3.1-8b-instruct")
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
 
 android {
     namespace = "com.vitalcam.app"
@@ -30,6 +36,8 @@ android {
         versionName = "1.0"
 
         buildConfigField("String", "SMARTSPECTRA_API_KEY", "\"$smartSpectraApiKey\"")
+        buildConfigField("String", "NIM_API_KEY", "\"$nimApiKey\"")
+        buildConfigField("String", "NIM_MODEL", "\"$nimModel\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -43,12 +51,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -71,6 +81,8 @@ dependencies {
     implementation(libs.androidx.compose.runtime)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.smartspectra)
+    implementation(libs.koog.openai.client)
+    implementation(libs.koog.http.client.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
     implementation(libs.androidx.room.runtime)

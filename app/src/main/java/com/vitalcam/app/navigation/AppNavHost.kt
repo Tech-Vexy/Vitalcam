@@ -3,6 +3,7 @@ package com.vitalcam.app.navigation
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue

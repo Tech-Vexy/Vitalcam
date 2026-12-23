@@ -2,6 +2,7 @@ package com.vitalcam.app.feature.camera
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -154,6 +155,14 @@ fun CameraScreen(
         }
     }
 
+    val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            savePhoto()
+        } else {
+            saveErrorMessage = context.getString(R.string.legacy_storage_permission_denied)
+        }
+    }
+
     fun requestSavePhoto() {
         if (photoRepository.hasRequiredStoragePermission()) {
             savePhoto()
@@ -166,14 +175,6 @@ fun CameraScreen(
     // flips to CAPTURED once the bitmap is ready, then we persist it.
     LaunchedEffect(uiState.phase) {
         if (uiState.phase == CameraPhase.CAPTURED) requestSavePhoto()
-    }
-
-    val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            savePhoto()
-        } else {
-            saveErrorMessage = context.getString(R.string.legacy_storage_permission_denied)
-        }
     }
 
     DisposableEffect(lifecycleOwner, context) {
@@ -448,6 +449,7 @@ private fun VitalsChip(
         else -> null
     }
     if (!hasVitals && warning == null && uiState.phase != CameraPhase.MEASURING) return
+    val measuringDescription = stringResource(R.string.measuring_vitals)
 
     Surface(
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -469,7 +471,7 @@ private fun VitalsChip(
                 uiState.phase == CameraPhase.MEASURING -> CircularProgressIndicator(
                     modifier = Modifier
                         .size(16.dp)
-                        .semantics { contentDescription = stringResource(R.string.measuring_vitals) },
+                        .semantics { contentDescription = measuringDescription },
                     strokeWidth = 2.dp,
                     color = Color.White.copy(alpha = 0.85f),
                     trackColor = Color.White.copy(alpha = 0.2f),

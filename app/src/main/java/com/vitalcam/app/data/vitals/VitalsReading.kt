@@ -14,6 +14,7 @@ data class VitalsReading(
 
 data class VitalsSnapshot(
     val reading: VitalsReading? = null,
+    val statusHint: String? = null,
     val errorMessage: String? = null,
     val isRunning: Boolean = false,
     val updatedAtMillis: Long = System.currentTimeMillis(),

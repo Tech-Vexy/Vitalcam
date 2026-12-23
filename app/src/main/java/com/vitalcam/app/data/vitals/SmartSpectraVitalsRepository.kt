@@ -3,11 +3,14 @@ package com.vitalcam.app.data.vitals
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.Observer
 import com.presagetech.smartspectra.CustomInput
-import com.presagetech.smartspectra.proto.MetricsProto
 import com.presagetech.smartspectra.FrameSubmissionResult
+import com.presagetech.smartspectra.ProcessingStatus
 import com.presagetech.smartspectra.SmartSpectraConfig
 import com.presagetech.smartspectra.SmartSpectraError
+import com.presagetech.smartspectra.SmartSpectraException
 import com.presagetech.smartspectra.SmartSpectraSdk
+import com.presagetech.smartspectra.ValidationStatus
+import com.presagetech.smartspectra.proto.MetricsProto
 import com.vitalcam.app.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,8 +25,11 @@ class SmartSpectraVitalsRepository(
 ) : VitalsRepository {
     private val mutableSnapshot = MutableStateFlow(VitalsSnapshot())
     private val lifecycleMutex = Mutex()
+    private val frameLock = Any()
     @Volatile
     private var customInput: CustomInput? = null
+    @Volatile
+    private var acceptingSessionCallbacks = false
     private var lastPulseStableAtMillis = 0L
     private var lastBreathingStableAtMillis = 0L
     private var lastPublishedAtMillis = 0L
@@ -31,7 +37,7 @@ class SmartSpectraVitalsRepository(
     override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot.asStateFlow()
 
     private val metricsObserver = Observer<MetricsProto.Metrics?> { metrics ->
-        if (metrics == null) return@Observer
+        if (!acceptingSessionCallbacks || metrics == null) return@Observer
         val now = System.currentTimeMillis()
         val pulseSample = metrics.cardio.pulseRateList.lastOrNull {
             it.stable && it.value in PULSE_RANGE
@@ -73,18 +79,49 @@ class SmartSpectraVitalsRepository(
         }
     }
 
+    private val validationObserver = Observer<ValidationStatus?> { status ->
+        if (!acceptingSessionCallbacks) return@Observer
+        val hint = status?.hint?.takeIf { it.isNotBlank() }
+        mutableSnapshot.update { current ->
+            if (current.statusHint == hint) current else current.copy(statusHint = hint)
+        }
+    }
+
     private val errorObserver = Observer<SmartSpectraError?> { error ->
-        if (error != null) {
-            mutableSnapshot.update { it.copy(errorMessage = error.message ?: "SmartSpectra could not process the camera input.") }
+        if (!acceptingSessionCallbacks || error == null) return@Observer
+        if (error.code == SmartSpectraError.Code.NON_MONOTONIC_TIMESTAMP) return@Observer
+        mutableSnapshot.update {
+            it.copy(
+                errorMessage = errorMessageFor(error),
+                isRunning = false,
+            )
+        }
+    }
+
+    private val statusObserver = Observer<ProcessingStatus?> { status ->
+        if (!acceptingSessionCallbacks || status != ProcessingStatus.ERROR) return@Observer
+        mutableSnapshot.update {
+            if (!it.isRunning) {
+                it
+            } else {
+                it.copy(
+                    isRunning = false,
+                    errorMessage = it.errorMessage
+                        ?: "Measurement stopped unexpectedly. Check lighting and try again.",
+                )
+            }
         }
     }
 
     init {
         sdk.metrics.observeForever(metricsObserver)
+        sdk.validationStatus.observeForever(validationObserver)
         sdk.error.observeForever(errorObserver)
+        sdk.processingStatus.observeForever(statusObserver)
     }
 
     override suspend fun start() = lifecycleMutex.withLock {
+        acceptingSessionCallbacks = false
         mutableSnapshot.value = VitalsSnapshot()
         lastPulseStableAtMillis = 0L
         lastBreathingStableAtMillis = 0L
@@ -97,12 +134,26 @@ class SmartSpectraVitalsRepository(
         try {
             sdk.config.apiKey = apiKey
             sdk.config.requestedMetrics = SmartSpectraConfig.breathingMetrics + SmartSpectraConfig.cardioMetrics
+            sdk.config.imageOutputEnabled = false
             sdk.config.enableTelemetry = false
-            customInput = sdk.useCustomInput()
-            mutableSnapshot.update { it.copy(errorMessage = null) }
+            val input = selectCustomInput()
+            synchronized(frameLock) {
+                customInput = input
+            }
+            mutableSnapshot.update { it.copy(errorMessage = null, statusHint = null) }
             sdk.start()
+            acceptingSessionCallbacks = true
             mutableSnapshot.update { it.copy(isRunning = true) }
         } catch (error: Exception) {
+            acceptingSessionCallbacks = false
+            synchronized(frameLock) {
+                customInput = null
+            }
+            // A failed start can leave the SDK mid-startup; reset so the next
+            // attempt can select custom input again instead of failing with
+            // INVALID_STATE.
+            runCatching { sdk.stop() }
+            runCatching { sdk.reset() }
             mutableSnapshot.update {
                 it.copy(
                     errorMessage = error.message ?: "SmartSpectra could not start. Check the API key and network connection.",
@@ -113,27 +164,55 @@ class SmartSpectraVitalsRepository(
         }
     }
 
+    /**
+     * Selects caller-owned frame input while the SDK is stopped. If a previous
+     * session is still tearing down, [SmartSpectraSdk.useCustomInput] throws
+     * INVALID_STATE; stop/reset and retry once before surfacing the failure.
+     */
+    private suspend fun selectCustomInput(): CustomInput {
+        try {
+            return sdk.useCustomInput()
+        } catch (error: SmartSpectraException) {
+            if (error.error.code != SmartSpectraError.Code.INVALID_STATE) throw error
+            runCatching { sdk.stop() }
+            runCatching { sdk.reset() }
+            return sdk.useCustomInput()
+        }
+    }
+
     override fun submitFrame(image: ImageProxy) {
         try {
-            val input = customInput
-            if (input == null) {
-                mutableSnapshot.update { it.copy(errorMessage = "Start the measurement before submitting camera frames.") }
-                return
-            }
+            synchronized(frameLock) {
+                val input = customInput
+                if (!acceptingSessionCallbacks || input == null) return
 
-            when (val result = input.sendFrame(image)) {
-                FrameSubmissionResult.Accepted -> Unit
-                is FrameSubmissionResult.Rejected -> {
-                    when (result.error.code) {
-                        SmartSpectraError.Code.NON_MONOTONIC_TIMESTAMP -> Unit
-                        SmartSpectraError.Code.TIMESTAMP_GAP -> {
-                            mutableSnapshot.update {
-                                it.copy(errorMessage = "The camera signal was interrupted. Stop and start a new measurement.")
+                when (val result = input.sendFrame(image)) {
+                    FrameSubmissionResult.Accepted -> Unit
+                    is FrameSubmissionResult.Rejected -> {
+                        when (result.error.code) {
+                            SmartSpectraError.Code.NON_MONOTONIC_TIMESTAMP -> Unit
+                            SmartSpectraError.Code.TIMESTAMP_GAP -> {
+                                acceptingSessionCallbacks = false
+                                mutableSnapshot.update {
+                                    it.copy(
+                                        errorMessage = "The camera signal was interrupted. Tap to retry.",
+                                        isRunning = false,
+                                    )
+                                }
                             }
-                        }
-                        else -> {
-                            mutableSnapshot.update {
-                                it.copy(errorMessage = result.error.message ?: "SmartSpectra rejected a camera frame.")
+                            SmartSpectraError.Code.INVALID_STATE -> {
+                                acceptingSessionCallbacks = false
+                                mutableSnapshot.update {
+                                    it.copy(
+                                        errorMessage = result.error.message ?: "Measurement stopped. Tap to retry.",
+                                        isRunning = false,
+                                    )
+                                }
+                            }
+                            else -> {
+                                mutableSnapshot.update {
+                                    it.copy(errorMessage = errorMessageFor(result.error))
+                                }
                             }
                         }
                     }
@@ -147,19 +226,46 @@ class SmartSpectraVitalsRepository(
     }
 
     override suspend fun stop() = lifecycleMutex.withLock {
+        val hadActiveSession = mutableSnapshot.value.isRunning || customInput != null
+        acceptingSessionCallbacks = false
+        synchronized(frameLock) {
+            customInput = null
+        }
         try {
-            if (mutableSnapshot.value.isRunning || customInput != null) {
+            if (hadActiveSession) {
                 sdk.stop()
             }
         } finally {
-            customInput = null
-            mutableSnapshot.update { it.copy(isRunning = false) }
+            mutableSnapshot.update { it.copy(isRunning = false, statusHint = null) }
         }
     }
 
     override fun close() {
+        acceptingSessionCallbacks = false
         sdk.metrics.removeObserver(metricsObserver)
+        sdk.validationStatus.removeObserver(validationObserver)
         sdk.error.removeObserver(errorObserver)
+        sdk.processingStatus.removeObserver(statusObserver)
+    }
+
+    private fun errorMessageFor(error: SmartSpectraError): String = when (error.code) {
+        SmartSpectraError.Code.AUTHENTICATION_FAILED ->
+            "SmartSpectra could not verify the API key. Check your connection and try again."
+        SmartSpectraError.Code.CREDIT_EXHAUSTED ->
+            "Measurement quota reached. Try again later."
+        SmartSpectraError.Code.NETWORK_ERROR,
+        SmartSpectraError.Code.SERVER_ERROR,
+        ->
+            "Network problem reaching SmartSpectra. Check your connection and retry."
+        SmartSpectraError.Code.CONFIGURATION_FAILED ->
+            "This device can't run the requested measurements."
+        SmartSpectraError.Code.INPUT_UNAVAILABLE ->
+            "Camera input is unavailable. Check camera permission and try again."
+        SmartSpectraError.Code.SUSTAINED_LOW_FRAME_RATE ->
+            "The frame rate stayed too low to measure. Improve lighting, close other apps, and retry."
+        SmartSpectraError.Code.METRIC_NOT_AUTHORIZED ->
+            "The requested measurements aren't enabled for this API key."
+        else -> error.message ?: "SmartSpectra could not process the camera input."
     }
 
     private companion object {

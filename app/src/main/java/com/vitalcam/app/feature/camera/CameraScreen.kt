@@ -270,13 +270,20 @@ fun CameraScreen(
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val granted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.CAMERA,
-                ) == PackageManager.PERMISSION_GRANTED
-                cameraPermissionGranted = granted
-                if (granted) permissionDenied = false
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    cameraPermissionGranted = granted
+                    if (granted) {
+                        permissionDenied = false
+                        cameraViewModel.onCameraReady(true)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> cameraViewModel.onHostStopped()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -326,8 +333,8 @@ fun CameraScreen(
                         .build()
                     val analysis = ImageAnalysis.Builder()
                         .setTargetRotation(rotation)
-                        .setOutputImageRotationEnabled(true)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                        .setOutputImageRotationEnabled(true)
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                     analysis.setAnalyzer(cameraExecutor, cameraViewModel::onCameraFrame)
@@ -655,6 +662,7 @@ private fun VitalsChip(
         uiState.vitalsStatus == VitalsStatus.READY
     val warning = when {
         !vitalsActive -> null
+        !uiState.vitalsHint.isNullOrBlank() -> uiState.vitalsHint
         uiState.guidance == CameraGuidance.ADD_LIGHT -> stringResource(R.string.vitals_light_hint)
         uiState.guidance == CameraGuidance.HOLD_STILL -> stringResource(R.string.vitals_still_hint)
         else -> null

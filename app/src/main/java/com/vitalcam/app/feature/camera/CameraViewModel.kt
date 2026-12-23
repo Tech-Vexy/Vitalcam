@@ -61,13 +61,17 @@ class CameraViewModel(
                         current.copy(
                             reading = newReading,
                             vitalsStatus = if (isComplete) VitalsStatus.READY else VitalsStatus.MEASURING,
+                            vitalsHint = snapshot.statusHint,
                             vitalsErrorMessage = null,
                         )
                     }
                     if (isComplete) maybeAutoCapture()
-                } else if (snapshot.errorMessage != null) {
+                } else {
                     mutableUiState.update { current ->
-                        current.copy(vitalsErrorMessage = snapshot.errorMessage)
+                        current.copy(
+                            vitalsHint = snapshot.statusHint,
+                            vitalsErrorMessage = snapshot.errorMessage,
+                        )
                     }
                 }
             }
@@ -95,6 +99,27 @@ class CameraViewModel(
             if (state.vitalsStatus == VitalsStatus.IDLE) {
                 beginVitals()
             }
+        } else if (state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
+            beginVitals()
+        }
+    }
+
+    /**
+     * Stops the active SmartSpectra session while the camera screen is stopped
+     * (e.g. backgrounded or viewing the gallery) so returning starts a fresh
+     * timestamp timeline instead of triggering a timestamp gap error.
+     */
+    fun onHostStopped() {
+        if (mutableUiState.value.vitalsStatus == VitalsStatus.IDLE) return
+        stopVitalsInternal()
+        lastVitalsAtMillis = 0L
+        mutableUiState.update {
+            it.copy(
+                vitalsStatus = VitalsStatus.IDLE,
+                vitalsHint = null,
+                guidance = CameraGuidance.WAITING,
+                reading = null,
+            )
         }
     }
 
@@ -288,6 +313,7 @@ class CameraViewModel(
         mutableUiState.update {
             it.copy(
                 vitalsStatus = VitalsStatus.MEASURING,
+                vitalsHint = null,
                 vitalsErrorMessage = null,
                 guidance = CameraGuidance.WAITING,
                 reading = null,
@@ -321,6 +347,7 @@ class CameraViewModel(
         mutableUiState.update {
             it.copy(
                 vitalsStatus = VitalsStatus.ERROR,
+                vitalsHint = null,
                 vitalsErrorMessage = message,
                 reading = null,
                 guidance = CameraGuidance.WAITING,

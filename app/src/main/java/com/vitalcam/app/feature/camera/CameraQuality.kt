@@ -44,6 +44,7 @@ data class CameraUiState(
     val autoCaptureEnabled: Boolean = false,
     val isDemoMode: Boolean = false,
     val vitalsStatus: VitalsStatus = VitalsStatus.IDLE,
+    val vitalsHint: String? = null,
     val vitalsErrorMessage: String? = null,
     val guidance: CameraGuidance = CameraGuidance.WAITING,
     val reading: VitalsReading? = null,

@@ -209,6 +209,31 @@ class CameraViewModelTest {
     }
 
     @Test
+    fun hostStopPausesVitalsAndResumeRestartsCleanly() = runTest {
+        val repository = FakeVitalsRepository()
+        val viewModel = own(CameraViewModel(repository))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+        repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0), statusHint = "Hold still")
+        runCurrent()
+        assertEquals(VitalsStatus.READY, viewModel.uiState.value.vitalsStatus)
+        assertEquals("Hold still", viewModel.uiState.value.vitalsHint)
+
+        viewModel.onHostStopped()
+        runCurrent()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertEquals(VitalsStatus.IDLE, viewModel.uiState.value.vitalsStatus)
+        assertNull(viewModel.uiState.value.reading)
+        assertNull(viewModel.uiState.value.vitalsHint)
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+        assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
+        assertEquals(2, repository.startCalls)
+    }
+
+    @Test
     fun captureAndSaveFailuresReturnToReady() = runTest {
         val repository = FakeVitalsRepository()
         val viewModel = own(CameraViewModel(repository))
@@ -263,9 +288,11 @@ class CameraViewModelTest {
         fun emit(
             reading: VitalsReading,
             updatedAtMillis: Long = System.currentTimeMillis(),
+            statusHint: String? = null,
         ) {
             mutableSnapshot.value = mutableSnapshot.value.copy(
                 reading = reading,
+                statusHint = statusHint,
                 updatedAtMillis = updatedAtMillis,
             )
         }

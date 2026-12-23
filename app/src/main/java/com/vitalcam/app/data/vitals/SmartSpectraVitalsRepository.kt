@@ -163,7 +163,7 @@ class SmartSpectraVitalsRepository(
     }
 
     private companion object {
-        val PULSE_RANGE = 40f..110f
+        val PULSE_RANGE = 40f..180f
         val BREATHING_RANGE = 5f..40f
         const val MAX_METRIC_AGE_MILLIS = 30_000L
         const val PUBLISH_INTERVAL_MILLIS = 2_000L

@@ -32,11 +32,21 @@ jobs:
           SMARTSPECTRA_API_KEY: ${{ secrets.SMARTSPECTRA_API_KEY }}
           NIM_API_KEY: ${{ secrets.NIM_API_KEY }}
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      - name: Decode release keystore
+        run: echo "$VITALCAM_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/vitalcam-release.keystore"
+        env:
+          VITALCAM_KEYSTORE_BASE64: ${{ secrets.VITALCAM_KEYSTORE_BASE64 }}
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease
+        env:
+          VITALCAM_KEYSTORE_PATH: ${{ runner.temp }}/vitalcam-release.keystore
+          VITALCAM_STORE_PASSWORD: ${{ secrets.VITALCAM_STORE_PASSWORD }}
+          VITALCAM_KEY_ALIAS: ${{ secrets.VITALCAM_KEY_ALIAS }}
+          VITALCAM_KEY_PASSWORD: ${{ secrets.VITALCAM_KEY_PASSWORD }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: vitalcam-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: vitalcam-release-apk
+          path: app/build/outputs/apk/release/*.apk

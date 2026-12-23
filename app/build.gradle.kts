@@ -41,6 +41,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = System.getenv("VITALCAM_KEYSTORE_PATH")?.let { file(it) }
+            storePassword = System.getenv("VITALCAM_STORE_PASSWORD")
+            keyAlias = System.getenv("VITALCAM_KEY_ALIAS")
+            keyPassword = System.getenv("VITALCAM_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            // Unsigned when the keystore env vars are absent (e.g. plain local builds).
+            signingConfig = if (System.getenv("VITALCAM_KEYSTORE_PATH") != null) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
+        }
+    }
+
     buildFeatures {
         buildConfig = true
         compose = true

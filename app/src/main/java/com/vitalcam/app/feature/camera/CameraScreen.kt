@@ -10,7 +10,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -18,17 +20,38 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -49,18 +72,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -74,10 +110,17 @@ import com.vitalcam.app.R
 import com.vitalcam.app.data.history.HistoryRepository
 import com.vitalcam.app.data.photo.PhotoRepository
 import com.vitalcam.app.data.photo.SavedPhoto
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+
+private val VitalTeal = Color(0xFF75D8CF)
+private val VitalAmber = Color(0xFFFFC15E)
+private val GlassDark = Color.Black.copy(alpha = 0.42f)
+private val GlassBorder = Color.White.copy(alpha = 0.18f)
 
 @Composable
 fun CameraScreen(
@@ -91,34 +134,42 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     val photoRepository = remember(context) { PhotoRepository(context.applicationContext) }
     val uiState by cameraViewModel.uiState.collectAsStateWithLifecycle()
-    val entries by remember(historyRepository) {
-        historyRepository.observeEntries().map { it.firstOrNull() }
+    val latestPhotoUri by remember(historyRepository) {
+        historyRepository.observeEntries().map { it.firstOrNull()?.photoUri }
     }.collectAsStateWithLifecycle(initialValue = null)
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+
     var cameraPermissionGranted by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
         )
     }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
     var canRequestPermissionAgain by remember { mutableStateOf(false) }
     var autoRequested by rememberSaveable { mutableStateOf(false) }
     var captureInProgress by remember { mutableStateOf(false) }
     var savingPhoto by remember { mutableStateOf(false) }
     var saveErrorMessage by remember { mutableStateOf<String?>(null) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
+    var focusTapNonce by remember { mutableStateOf(0) }
+    val flashAlpha = remember { Animatable(0f) }
+    val thumbnailScale = remember { Animatable(1f) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
         cameraPermissionGranted = granted
         permissionDenied = !granted
         canRequestPermissionAgain = !granted && (context as? Activity)
             ?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } == true
     }
 
-    // Ask for camera access as soon as the screen appears; once granted the
-    // ViewModel starts SmartSpectra immediately so models download and
-    // measurement runs in the background while the viewfinder is shown.
     LaunchedEffect(Unit) {
         if (!autoRequested && !cameraPermissionGranted) {
             autoRequested = true
@@ -126,17 +177,55 @@ fun CameraScreen(
         }
     }
     LaunchedEffect(cameraPermissionGranted) {
-        if (cameraPermissionGranted) cameraViewModel.startMeasurement(true)
+        if (cameraPermissionGranted) cameraViewModel.onCameraReady(true)
+    }
+
+    // Keep ImageCapture flash mode in sync without rebinding the camera.
+    LaunchedEffect(imageCapture, uiState.flashMode) {
+        imageCapture?.flashMode = when (uiState.flashMode) {
+            CameraFlashMode.OFF -> ImageCapture.FLASH_MODE_OFF
+            CameraFlashMode.AUTO -> ImageCapture.FLASH_MODE_AUTO
+            CameraFlashMode.ON -> ImageCapture.FLASH_MODE_ON
+        }
+    }
+
+    // Brief auto-hiding focus ring after tapping the viewfinder.
+    LaunchedEffect(focusTapNonce) {
+        if (focusTapOffset != null) {
+            delay(900)
+            focusTapOffset = null
+        }
+    }
+
+    fun triggerShutterFlash() {
+        scope.launch {
+            flashAlpha.snapTo(0.65f)
+            flashAlpha.animateTo(0f, animationSpec = tween(durationMillis = 180))
+        }
+    }
+
+    fun pulseThumbnail() {
+        scope.launch {
+            thumbnailScale.snapTo(1.18f)
+            thumbnailScale.animateTo(1f, animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing))
+        }
     }
 
     fun savePhoto() {
         if (savingPhoto) return
         val bitmap = uiState.capturedPhoto ?: run {
             saveErrorMessage = context.getString(R.string.missing_photo_for_save)
+            cameraViewModel.onSaveFailed()
             return
         }
         val reading = uiState.captureReading ?: uiState.reading ?: run {
             saveErrorMessage = context.getString(R.string.missing_vitals_for_save)
+            cameraViewModel.onSaveFailed()
+            return
+        }
+        if (!reading.hasComplete) {
+            saveErrorMessage = context.getString(R.string.missing_vitals_for_save)
+            cameraViewModel.onSaveFailed()
             return
         }
         val capturedAtMillis = uiState.capturedAtMillis ?: System.currentTimeMillis()
@@ -146,6 +235,7 @@ fun CameraScreen(
                 val savedPhoto = photoRepository.save(bitmap, reading, capturedAtMillis)
                 cameraViewModel.onPhotoSaved(savedPhoto)
                 onPhotoSaved(savedPhoto)
+                pulseThumbnail()
             } catch (error: Exception) {
                 saveErrorMessage = error.message ?: context.getString(R.string.photo_save_failed)
                 cameraViewModel.onSaveFailed()
@@ -155,11 +245,14 @@ fun CameraScreen(
         }
     }
 
-    val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
         if (granted) {
             savePhoto()
         } else {
             saveErrorMessage = context.getString(R.string.legacy_storage_permission_denied)
+            cameraViewModel.onSaveFailed()
         }
     }
 
@@ -171,8 +264,6 @@ fun CameraScreen(
         }
     }
 
-    // Captures are saved automatically — there is no save button. The phase
-    // flips to CAPTURED once the bitmap is ready, then we persist it.
     LaunchedEffect(uiState.phase) {
         if (uiState.phase == CameraPhase.CAPTURED) requestSavePhoto()
     }
@@ -180,7 +271,10 @@ fun CameraScreen(
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED
                 cameraPermissionGranted = granted
                 if (granted) permissionDenied = false
             }
@@ -190,8 +284,13 @@ fun CameraScreen(
     }
 
     val cameraActive = cameraPermissionGranted && uiState.phase != CameraPhase.ERROR
+    val lensFacing = if (uiState.isFrontCamera) {
+        CameraSelector.LENS_FACING_FRONT
+    } else {
+        CameraSelector.LENS_FACING_BACK
+    }
 
-    DisposableEffect(lifecycleOwner, cameraActive, previewView, cameraViewModel) {
+    DisposableEffect(lifecycleOwner, cameraActive, previewView, lensFacing, cameraViewModel) {
         var provider: ProcessCameraProvider? = null
         var disposed = false
         if (cameraActive && previewView != null) {
@@ -200,6 +299,16 @@ fun CameraScreen(
                 try {
                     if (disposed) return@addListener
                     val cameraProvider = providerFuture.get()
+                    val selector = CameraSelector.Builder()
+                        .requireLensFacing(lensFacing)
+                        .build()
+                    val resolvedSelector = if (cameraProvider.hasCamera(selector)) {
+                        selector
+                    } else if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
+                        CameraSelector.DEFAULT_BACK_CAMERA
+                    } else {
+                        CameraSelector.DEFAULT_FRONT_CAMERA
+                    }
                     val rotation = previewView?.display?.rotation ?: 0
                     val preview = Preview.Builder()
                         .setTargetRotation(rotation)
@@ -207,6 +316,13 @@ fun CameraScreen(
                     val capture = ImageCapture.Builder()
                         .setTargetRotation(rotation)
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .setFlashMode(
+                            when (uiState.flashMode) {
+                                CameraFlashMode.OFF -> ImageCapture.FLASH_MODE_OFF
+                                CameraFlashMode.AUTO -> ImageCapture.FLASH_MODE_AUTO
+                                CameraFlashMode.ON -> ImageCapture.FLASH_MODE_ON
+                            },
+                        )
                         .build()
                     val analysis = ImageAnalysis.Builder()
                         .setTargetRotation(rotation)
@@ -217,14 +333,16 @@ fun CameraScreen(
                     analysis.setAnalyzer(cameraExecutor, cameraViewModel::onCameraFrame)
                     preview.setSurfaceProvider(previewView?.surfaceProvider)
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
+                    val camera = cameraProvider.bindToLifecycle(
                         lifecycleOwner,
-                        CameraSelector.DEFAULT_FRONT_CAMERA,
+                        resolvedSelector,
                         preview,
                         capture,
                         analysis,
                     )
                     provider = cameraProvider
+                    boundCamera = camera
+                    hasFlashUnit = camera.cameraInfo.hasFlashUnit()
                     imageCapture = capture
                 } catch (error: Exception) {
                     runCatching { providerFuture.get().unbindAll() }
@@ -239,16 +357,13 @@ fun CameraScreen(
             disposed = true
             provider?.unbindAll()
             imageCapture = null
+            boundCamera = null
+            hasFlashUnit = false
         }
     }
 
     DisposableEffect(cameraExecutor) {
-        onDispose {
-            // The ViewModel's onCleared() stops the measurement when this
-            // destination is popped. Do not stop here: a configuration change
-            // disposes this composition while the ViewModel should survive.
-            cameraExecutor.shutdown()
-        }
+        onDispose { cameraExecutor.shutdown() }
     }
 
     LaunchedEffect(uiState.phase, imageCapture) {
@@ -257,20 +372,23 @@ fun CameraScreen(
             return@LaunchedEffect
         }
         if (captureInProgress) return@LaunchedEffect
-        // Wait for the camera to finish rebinding (for example after a rotation)
-        // instead of failing a capture that is still pending.
         val capture = imageCapture ?: return@LaunchedEffect
+        val mirrorHorizontally = uiState.isFrontCamera
 
         captureInProgress = true
+        triggerShutterFlash()
         capture.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val bitmap = try {
                     val rawBitmap = image.toBitmap()
                     val rotationDegrees = image.imageInfo.rotationDegrees
-                    if (rotationDegrees == 0) {
+                    val transform = Matrix().apply {
+                        if (rotationDegrees != 0) postRotate(rotationDegrees.toFloat())
+                        if (mirrorHorizontally) postScale(-1f, 1f)
+                    }
+                    if (transform.isIdentity) {
                         rawBitmap
                     } else {
-                        val transform = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
                         Bitmap.createBitmap(
                             rawBitmap,
                             0,
@@ -279,8 +397,8 @@ fun CameraScreen(
                             rawBitmap.height,
                             transform,
                             true,
-                        ).also { rotatedBitmap ->
-                            if (rotatedBitmap !== rawBitmap) rawBitmap.recycle()
+                        ).also { transformed ->
+                            if (transformed !== rawBitmap) rawBitmap.recycle()
                         }
                     }
                 } catch (_: Exception) {
@@ -312,7 +430,22 @@ fun CameraScreen(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         if (cameraPermissionGranted) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(previewView, boundCamera) {
+                        detectTapGestures { offset ->
+                            val view = previewView ?: return@detectTapGestures
+                            val camera = boundCamera ?: return@detectTapGestures
+                            val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
+                            val action = FocusMeteringAction.Builder(
+                                point,
+                                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+                            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                            camera.cameraControl.startFocusAndMetering(action)
+                            focusTapOffset = offset
+                            focusTapNonce += 1
+                        }
+                    },
                 factory = { viewContext ->
                     PreviewView(viewContext).apply {
                         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -321,73 +454,110 @@ fun CameraScreen(
                     }
                 },
             )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = if (permissionDenied) {
-                        stringResource(R.string.camera_permission_denied)
-                    } else {
-                        stringResource(R.string.camera_permission_required)
-                    },
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                if (permissionDenied) {
-                    if (canRequestPermissionAgain) {
-                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
-                            Text(stringResource(R.string.grant_camera_permission))
+
+            // Focus ring feedback
+            focusTapOffset?.let { offset ->
+                val ringSize = 68.dp
+                val halfRingPx = with(LocalDensity.current) { (ringSize / 2).roundToPx() }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = offset.x.roundToInt() - halfRingPx,
+                                y = offset.y.roundToInt() - halfRingPx,
+                            )
                         }
-                    }
-                    TextButton(
-                        onClick = {
-                            val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                            context.startActivity(settingsIntent)
-                        },
-                    ) {
-                        Text(stringResource(R.string.open_app_settings))
-                    }
-                }
+                        .size(ringSize)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(14.dp)),
+                )
             }
+        } else {
+            PermissionPrompt(
+                permissionDenied = permissionDenied,
+                canRequestAgain = !permissionDenied || canRequestPermissionAgain,
+                onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                onOpenSettings = {
+                    val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                    context.startActivity(settingsIntent)
+                },
+            )
         }
 
-        if (uiState.phase == CameraPhase.CAPTURING || uiState.phase == CameraPhase.CAPTURED || savingPhoto) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.35f)))
+        // Brief shutter flash animation — fades immediately instead of staying on while saving.
+        if (flashAlpha.value > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = flashAlpha.value)),
+            )
         }
 
         if (cameraPermissionGranted) {
-            VitalsChip(uiState = uiState, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+            // Top bar: vitals pill on the side + compact camera controls.
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                VitalsChip(
+                    uiState = uiState,
+                    onRetry = cameraViewModel::retryVitals,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AutoCapturePill(
+                        enabled = uiState.autoCaptureEnabled,
+                        onClick = cameraViewModel::toggleAutoCapture,
+                    )
+                    if (hasFlashUnit) {
+                        FlashModeButton(
+                            flashMode = uiState.flashMode,
+                            onClick = cameraViewModel::cycleFlashMode,
+                        )
+                    }
+                }
+            }
 
+            // Bottom camera controls: thumbnail | shutter | flip camera.
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 28.dp, vertical = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LastPhotoThumbnail(
-                    photoUri = entries?.photoUri,
+                    photoUri = latestPhotoUri,
                     onClick = onOpenGallery,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier
+                        .size(50.dp)
+                        .scale(thumbnailScale.value),
                 )
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.weight(1f))
+                val canCapture = uiState.phase == CameraPhase.READY &&
+                    uiState.vitalsStatus == VitalsStatus.READY &&
+                    uiState.reading?.hasComplete == true
                 ShutterButton(
-                    enabled = uiState.phase == CameraPhase.MEASURING &&
-                        uiState.reading?.pulseRateBpm != null &&
-                        uiState.reading?.breathingRateBpm != null,
-                    onClick = { cameraViewModel.captureNow() },
+                    enabled = canCapture,
+                    measuring = uiState.phase == CameraPhase.READY && uiState.vitalsStatus == VitalsStatus.MEASURING,
+                    onClick = cameraViewModel::captureNow,
                     modifier = Modifier.size(76.dp),
                 )
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(48.dp))
+                Spacer(modifier = Modifier.weight(1f))
+                SwitchCameraButton(
+                    enabled = uiState.phase == CameraPhase.READY,
+                    onClick = cameraViewModel::switchCamera,
+                    modifier = Modifier.size(50.dp),
+                )
             }
         }
     }
@@ -395,11 +565,11 @@ fun CameraScreen(
     if (uiState.phase == CameraPhase.ERROR) {
         AlertDialog(
             onDismissRequest = cameraViewModel::dismissError,
-            title = { Text(stringResource(R.string.measurement_error_title)) },
+            title = { Text(stringResource(R.string.camera_error_title)) },
             text = { Text(uiState.errorMessage.orEmpty()) },
             confirmButton = {
                 Button(onClick = cameraViewModel::dismissError) {
-                    Text(stringResource(R.string.dismiss))
+                    Text(stringResource(R.string.retry))
                 }
             },
         )
@@ -434,56 +604,324 @@ fun CameraScreen(
 }
 
 @Composable
+private fun PermissionPrompt(
+    permissionDenied: Boolean,
+    canRequestAgain: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = if (permissionDenied) {
+                stringResource(R.string.camera_permission_denied)
+            } else {
+                stringResource(R.string.camera_permission_required)
+            },
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        if (canRequestAgain) {
+            Button(onClick = onRequestPermission) {
+                Text(stringResource(R.string.grant_camera_permission))
+            }
+        }
+        if (permissionDenied) {
+            TextButton(onClick = onOpenSettings) {
+                Text(stringResource(R.string.open_app_settings), color = VitalTeal)
+            }
+        }
+    }
+}
+
+@Composable
 private fun VitalsChip(
     uiState: CameraUiState,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reading = uiState.reading
     val pulse = reading?.pulseRateBpm
     val breathing = reading?.breathingRateBpm
-    val hasVitals = pulse != null && breathing != null
+    val vitalsActive = uiState.vitalsStatus == VitalsStatus.MEASURING ||
+        uiState.vitalsStatus == VitalsStatus.READY
     val warning = when {
-        uiState.phase != CameraPhase.MEASURING -> null
-        uiState.guidance == CameraGuidance.ADD_LIGHT -> stringResource(R.string.add_light_guidance)
-        uiState.guidance == CameraGuidance.HOLD_STILL -> stringResource(R.string.hold_still_guidance)
+        !vitalsActive -> null
+        uiState.guidance == CameraGuidance.ADD_LIGHT -> stringResource(R.string.vitals_light_hint)
+        uiState.guidance == CameraGuidance.HOLD_STILL -> stringResource(R.string.vitals_still_hint)
         else -> null
     }
-    if (!hasVitals && warning == null && uiState.phase != CameraPhase.MEASURING) return
     val measuringDescription = stringResource(R.string.measuring_vitals)
+    val isError = uiState.vitalsStatus == VitalsStatus.ERROR
+
+    val pulseTransition = rememberInfiniteTransition(label = "vitals-dot")
+    val dotPulse by pulseTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "vitals-dot-alpha",
+    )
+    val dotColor = when (uiState.vitalsStatus) {
+        VitalsStatus.READY -> VitalTeal
+        VitalsStatus.MEASURING -> VitalTeal.copy(alpha = dotPulse)
+        VitalsStatus.ERROR -> VitalAmber
+        VitalsStatus.IDLE -> Color.White.copy(alpha = 0.45f)
+    }
 
     Surface(
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(enabled = isError, onClick = onRetry)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(20.dp),
-        color = Color.Black.copy(alpha = 0.38f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        color = GlassDark,
+        border = BorderStroke(1.dp, GlassBorder),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            when {
-                hasVitals -> Text(
-                    text = stringResource(
-                        R.string.vitals_readout_format,
-                        pulse!!.roundToInt(),
-                        breathing!!.roundToInt(),
-                    ),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                uiState.phase == CameraPhase.MEASURING -> CircularProgressIndicator(
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
                     modifier = Modifier
-                        .size(16.dp)
-                        .semantics { contentDescription = measuringDescription },
-                    strokeWidth = 2.dp,
-                    color = Color.White.copy(alpha = 0.85f),
-                    trackColor = Color.White.copy(alpha = 0.2f),
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                when {
+                    isError -> Text(
+                        text = stringResource(R.string.vitals_unavailable_tap_retry),
+                        color = VitalAmber,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    pulse != null && breathing != null -> Text(
+                        text = stringResource(
+                            R.string.vitals_readout_format,
+                            pulse.roundToInt(),
+                            breathing.roundToInt(),
+                        ),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    pulse != null -> Text(
+                        text = stringResource(R.string.vitals_pulse_only_format, pulse.roundToInt()),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    breathing != null -> Text(
+                        text = stringResource(R.string.vitals_breathing_only_format, breathing.roundToInt()),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    else -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .semantics { contentDescription = measuringDescription },
+                            strokeWidth = 1.8.dp,
+                            color = Color.White.copy(alpha = 0.85f),
+                            trackColor = Color.White.copy(alpha = 0.2f),
+                        )
+                        Text(
+                            text = stringResource(R.string.vitals_measuring_short),
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                if (uiState.isDemoMode && vitalsActive) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = VitalAmber.copy(alpha = 0.22f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.vitals_demo_badge),
+                            color = VitalAmber,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = warning != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Text(
+                    text = warning.orEmpty(),
+                    color = VitalAmber,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 3.dp, start = 16.dp),
                 )
             }
-            warning?.let {
-                Text(
-                    text = it,
-                    color = Color.White.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 4.dp),
+        }
+    }
+}
+
+@Composable
+private fun AutoCapturePill(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val description = stringResource(R.string.auto_capture_description)
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        shape = RoundedCornerShape(18.dp),
+        color = if (enabled) VitalTeal.copy(alpha = 0.28f) else GlassDark,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) VitalTeal.copy(alpha = 0.85f) else GlassBorder,
+        ),
+    ) {
+        Text(
+            text = stringResource(R.string.auto_capture_label),
+            color = if (enabled) VitalTeal else Color.White.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (enabled) FontWeight.Bold else FontWeight.Medium,
+            ),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun FlashModeButton(
+    flashMode: CameraFlashMode,
+    onClick: () -> Unit,
+) {
+    val description = when (flashMode) {
+        CameraFlashMode.OFF -> stringResource(R.string.flash_off_description)
+        CameraFlashMode.AUTO -> stringResource(R.string.flash_auto_description)
+        CameraFlashMode.ON -> stringResource(R.string.flash_on_description)
+    }
+    val tint = if (flashMode == CameraFlashMode.OFF) Color.White.copy(alpha = 0.78f) else VitalAmber
+    Surface(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        shape = CircleShape,
+        color = GlassDark,
+        border = BorderStroke(1.dp, GlassBorder),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val bolt = Path().apply {
+                    moveTo(size.width * 0.58f, size.height * 0.08f)
+                    lineTo(size.width * 0.22f, size.height * 0.55f)
+                    lineTo(size.width * 0.48f, size.height * 0.55f)
+                    lineTo(size.width * 0.40f, size.height * 0.92f)
+                    lineTo(size.width * 0.78f, size.height * 0.42f)
+                    lineTo(size.width * 0.52f, size.height * 0.42f)
+                    close()
+                }
+                drawPath(
+                    path = bolt,
+                    color = tint,
+                    style = if (flashMode == CameraFlashMode.OFF) {
+                        Stroke(width = 1.6.dp.toPx(), join = StrokeJoin.Round)
+                    } else {
+                        androidx.compose.ui.graphics.drawscope.Fill
+                    },
                 )
+                if (flashMode == CameraFlashMode.OFF) {
+                    drawLine(
+                        color = tint,
+                        start = Offset(size.width * 0.14f, size.height * 0.14f),
+                        end = Offset(size.width * 0.86f, size.height * 0.86f),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            if (flashMode == CameraFlashMode.AUTO) {
+                Text(
+                    text = "A",
+                    color = tint,
+                    fontSize = 7.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 5.dp, bottom = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchCameraButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val description = stringResource(R.string.switch_camera_description)
+    Surface(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description },
+        shape = CircleShape,
+        color = GlassDark,
+        border = BorderStroke(1.dp, GlassBorder),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(22.dp)) {
+                val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val inset = size.width * 0.16f
+                val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                drawArc(
+                    color = Color.White,
+                    startAngle = 210f,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = stroke,
+                )
+                drawArc(
+                    color = Color.White,
+                    startAngle = 30f,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = stroke,
+                )
+                // Arrowheads
+                val topArrow = Path().apply {
+                    moveTo(size.width * 0.72f, size.height * 0.18f)
+                    lineTo(size.width * 0.84f, size.height * 0.34f)
+                    lineTo(size.width * 0.64f, size.height * 0.36f)
+                }
+                val bottomArrow = Path().apply {
+                    moveTo(size.width * 0.28f, size.height * 0.82f)
+                    lineTo(size.width * 0.16f, size.height * 0.66f)
+                    lineTo(size.width * 0.36f, size.height * 0.64f)
+                }
+                drawPath(topArrow, color = Color.White, style = stroke)
+                drawPath(bottomArrow, color = Color.White, style = stroke)
             }
         }
     }
@@ -497,10 +935,10 @@ private fun LastPhotoThumbnail(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .background(Color.Black.copy(alpha = 0.3f)),
+            .background(GlassDark),
         contentAlignment = Alignment.Center,
     ) {
         if (photoUri != null) {
@@ -511,7 +949,7 @@ private fun LastPhotoThumbnail(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            androidx.compose.foundation.Image(
+            Image(
                 painter = painterResource(R.drawable.ic_vitalcam_foreground),
                 contentDescription = stringResource(R.string.open_gallery),
                 modifier = Modifier
@@ -525,23 +963,47 @@ private fun LastPhotoThumbnail(
 @Composable
 private fun ShutterButton(
     enabled: Boolean,
+    measuring: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val alpha = if (enabled) 1f else 0.35f
-    val description = stringResource(R.string.shutter_button_description)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val innerScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.86f else 1f,
+        animationSpec = tween(durationMillis = 100),
+        label = "shutter-scale",
+    )
+    val alpha = if (enabled) 1f else 0.38f
+    val description = stringResource(
+        if (enabled) R.string.shutter_button_description else R.string.measuring_vitals,
+    )
     Box(
         modifier = modifier
             .clip(CircleShape)
             .border(4.dp, Color.White.copy(alpha = alpha), CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(6.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
+        if (measuring) {
+            CircularProgressIndicator(
+                modifier = Modifier.fillMaxSize(),
+                strokeWidth = 3.5.dp,
+                color = VitalTeal.copy(alpha = 0.85f),
+                trackColor = Color.Transparent,
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(8.dp)
+                .scale(innerScale)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = alpha)),
         )

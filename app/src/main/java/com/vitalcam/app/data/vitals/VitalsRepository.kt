@@ -6,6 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 interface VitalsRepository {
     val snapshot: StateFlow<VitalsSnapshot>
 
+    /** True when the repository emits simulated readings instead of live sensor data. */
+    val isDemo: Boolean
+        get() = false
+
     suspend fun start()
 
     /**

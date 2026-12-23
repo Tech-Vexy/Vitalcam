@@ -1,37 +1,46 @@
 package com.vitalcam.app.feature.gallery
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -46,6 +55,7 @@ import kotlin.math.roundToInt
 @Composable
 fun GalleryScreen(
     historyRepository: HistoryRepository,
+    onBack: () -> Unit,
     onEntryClick: (Long) -> Unit,
 ) {
     // Null means Room has not emitted the first list yet, so the empty state does not flash.
@@ -59,18 +69,36 @@ fun GalleryScreen(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Text(
-            text = stringResource(R.string.gallery_title),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            style = MaterialTheme.typography.headlineMedium,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BackIconButton(onClick = onBack)
+            Text(
+                text = stringResource(R.string.gallery_title),
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        }
         if (entries == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
         } else if (entries.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.gallery_empty))
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                GlassCard {
+                    Text(
+                        text = stringResource(R.string.gallery_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
             }
         } else {
             LazyVerticalGrid(
@@ -102,23 +130,28 @@ fun GalleryScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(150.dp),
+                                    .height(164.dp),
                             )
-                            Text(
-                                text = labels.pulse,
-                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = labels.breathing,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = labels.timestamp,
-                                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = labels.compactVitals ?: "${labels.pulse} · ${labels.breathing}",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = labels.timestamp,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -128,9 +161,42 @@ fun GalleryScreen(
 }
 
 @Composable
+internal fun BackIconButton(onClick: () -> Unit) {
+    val description = stringResource(R.string.back_button_description)
+    val tint = MaterialTheme.colorScheme.onSurface
+    Surface(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val arrow = Path().apply {
+                    moveTo(size.width * 0.62f, size.height * 0.2f)
+                    lineTo(size.width * 0.3f, size.height * 0.5f)
+                    lineTo(size.width * 0.62f, size.height * 0.8f)
+                }
+                drawPath(arrow, color = tint, style = stroke)
+            }
+        }
+    }
+}
+
+@Composable
 private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
     val pulseColor = MaterialTheme.colorScheme.primary
     val breathingColor = MaterialTheme.colorScheme.tertiary
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+
+    val chronological = entries.take(TREND_ENTRY_LIMIT).reversed()
+    val pulseSeries = chronological.map { it.pulseRateBpm.toFloat() }
+    val breathingSeries = chronological.map { it.breathingRateBpm.toFloat() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -153,27 +219,26 @@ private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
         if (entries.size < 2) {
             Text(stringResource(R.string.trend_needs_more_entries), style = MaterialTheme.typography.bodySmall)
         } else {
-            val chronological = entries.take(TREND_ENTRY_LIMIT).reversed()
-            val pulseValues = chronological.joinToString(", ") { it.pulseRateBpm.roundToInt().toString() }
-            val breathingValues = chronological.joinToString(", ") { it.breathingRateBpm.roundToInt().toString() }
+            val pulseValues = pulseSeries.joinToString(", ") { it.roundToInt().toString() }
+            val breathingValues = breathingSeries.joinToString(", ") { it.roundToInt().toString() }
             val chartDescription = stringResource(
                 R.string.trend_chart_description,
                 pulseValues,
                 breathingValues,
             )
-            androidx.compose.foundation.Canvas(
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .height(140.dp)
                     .semantics { contentDescription = chartDescription },
             ) {
                 val middle = size.height / 2f
                 val horizontalPadding = 12.dp.toPx()
-                val verticalPadding = 10.dp.toPx()
+                val verticalPadding = 12.dp.toPx()
                 drawLine(
-                    color = Color.LightGray,
-                    start = androidx.compose.ui.geometry.Offset(0f, middle),
-                    end = androidx.compose.ui.geometry.Offset(size.width, middle),
+                    color = dividerColor,
+                    start = Offset(0f, middle),
+                    end = Offset(size.width, middle),
                     strokeWidth = 1.dp.toPx(),
                 )
 
@@ -183,29 +248,29 @@ private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
                     val maximum = values.maxOrNull() ?: return
                     val range = (maximum - minimum).coerceAtLeast(1f)
                     val path = Path()
-                    values.forEachIndexed { index, value ->
+                    val points = values.mapIndexed { index, value ->
                         val x = horizontalPadding +
                             (size.width - horizontalPadding * 2) * index / (values.size - 1)
                         val chartTop = top + verticalPadding
                         val chartBottom = bottom - verticalPadding
                         val y = chartBottom - ((value - minimum) / range) * (chartBottom - chartTop)
-                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        Offset(x, y)
                     }
-                    drawPath(path, color = color, style = Stroke(width = 3.dp.toPx()))
+                    points.forEachIndexed { index, point ->
+                        if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = color,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    points.forEach { point ->
+                        drawCircle(color = color, radius = 3.5.dp.toPx(), center = point)
+                    }
                 }
 
-                drawSeries(
-                    chronological.map { it.pulseRateBpm.toFloat() },
-                    0f,
-                    middle,
-                    pulseColor,
-                )
-                drawSeries(
-                    chronological.map { it.breathingRateBpm.toFloat() },
-                    middle,
-                    size.height,
-                    breathingColor,
-                )
+                drawSeries(pulseSeries, 0f, middle, pulseColor)
+                drawSeries(breathingSeries, middle, size.height, breathingColor)
             }
         }
     }

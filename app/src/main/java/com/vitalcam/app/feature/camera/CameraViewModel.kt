@@ -2,9 +2,9 @@ package com.vitalcam.app.feature.camera
 
 import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
-import com.vitalcam.app.BuildConfig
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vitalcam.app.BuildConfig
 import com.vitalcam.app.data.photo.SavedPhoto
 import com.vitalcam.app.data.vitals.DemoVitalsRepository
 import com.vitalcam.app.data.vitals.SmartSpectraVitalsRepository
@@ -13,17 +13,18 @@ import com.vitalcam.app.data.vitals.VitalsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class CameraViewModel(
     private val vitalsRepository: VitalsRepository,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     constructor() : this(
         if (BuildConfig.SMARTSPECTRA_API_KEY.isBlank()) {
@@ -33,9 +34,11 @@ class CameraViewModel(
         },
     )
 
-    private val mutableUiState = MutableStateFlow(CameraUiState())
+    private val mutableUiState = MutableStateFlow(
+        CameraUiState(isDemoMode = vitalsRepository.isDemo),
+    )
     private val qualityAnalyzer = CameraQualityAnalyzer()
-    private var measurementJob: kotlinx.coroutines.Job? = null
+    private var vitalsJob: Job? = null
     private var lastVitalsAtMillis = 0L
     private var lastAutoCaptureAtMillis = 0L
 
@@ -44,45 +47,111 @@ class CameraViewModel(
     init {
         viewModelScope.launch {
             vitalsRepository.snapshot.collect { snapshot ->
-                lastVitalsAtMillis = snapshot.updatedAtMillis
-                when (mutableUiState.value.phase) {
-                    CameraPhase.MEASURING -> {
-                        if (snapshot.errorMessage != null && !snapshot.isRunning) {
-                            failMeasurement(snapshot.errorMessage)
-                        } else {
-                            mutableUiState.update { current ->
-                                current.copy(reading = snapshot.reading ?: current.reading)
-                            }
-                            maybeAutoCapture()
-                        }
+                val state = mutableUiState.value
+                if (state.vitalsStatus == VitalsStatus.IDLE) return@collect
+                if (snapshot.errorMessage != null && !snapshot.isRunning) {
+                    failVitals(snapshot.errorMessage)
+                    return@collect
+                }
+                val newReading = snapshot.reading
+                if (newReading != null && newReading.hasAny) {
+                    lastVitalsAtMillis = snapshot.updatedAtMillis
+                    val isComplete = newReading.hasComplete
+                    mutableUiState.update { current ->
+                        current.copy(
+                            reading = newReading,
+                            vitalsStatus = if (isComplete) VitalsStatus.READY else VitalsStatus.MEASURING,
+                            vitalsErrorMessage = null,
+                        )
                     }
-                    else -> Unit
+                    if (isComplete) maybeAutoCapture()
+                } else if (snapshot.errorMessage != null) {
+                    mutableUiState.update { current ->
+                        current.copy(vitalsErrorMessage = snapshot.errorMessage)
+                    }
                 }
             }
         }
     }
 
-    fun startMeasurement(cameraPermissionGranted: Boolean) {
-        if (mutableUiState.value.phase != CameraPhase.IDLE) return
+    /**
+     * Activates the camera immediately once permission is granted and starts
+     * live vitals measurement alongside the preview. Vitals errors show an
+     * inline retry state on the vitals chip instead of blacking out the camera.
+     */
+    fun onCameraReady(cameraPermissionGranted: Boolean) {
         if (!cameraPermissionGranted) {
-            mutableUiState.value = CameraUiState(
-                phase = CameraPhase.ERROR,
-                errorMessage = "Camera permission is required to measure pulse and breathing.",
-            )
+            mutableUiState.update {
+                it.copy(
+                    phase = CameraPhase.ERROR,
+                    errorMessage = "Camera permission is required to open the camera and measure vitals.",
+                )
+            }
             return
         }
-        beginMeasurement()
+        val state = mutableUiState.value
+        if (state.phase == CameraPhase.IDLE) {
+            mutableUiState.update { it.copy(phase = CameraPhase.READY, errorMessage = null) }
+            if (state.vitalsStatus == VitalsStatus.IDLE) {
+                beginVitals()
+            }
+        }
     }
 
+    /** Kept for direct start callers; delegates to [onCameraReady]. */
+    fun startMeasurement(cameraPermissionGranted: Boolean) = onCameraReady(cameraPermissionGranted)
+
+    /**
+     * Captures a photo only when fresh pulse and breathing readings are both
+     * locked in, ensuring every VitalCam entry carries real vitals.
+     */
     fun captureNow() {
         val state = mutableUiState.value
-        if (state.phase != CameraPhase.MEASURING) return
-        if (!state.reading.hasCompleteVitals() || !isReadingFresh()) return
-        mutableUiState.update { it.copy(phase = CameraPhase.CAPTURING) }
+        if (state.phase != CameraPhase.READY) return
+        val reading = state.reading ?: return
+        if (!reading.hasComplete || !isReadingFresh()) return
+        mutableUiState.update {
+            it.copy(
+                phase = CameraPhase.CAPTURING,
+                captureReading = reading,
+            )
+        }
+    }
+
+    /** Switches between front and rear cameras and restarts vitals for the new subject. */
+    fun switchCamera() {
+        val state = mutableUiState.value
+        if (state.phase == CameraPhase.CAPTURING || state.phase == CameraPhase.CAPTURED) return
+        mutableUiState.update { it.copy(isFrontCamera = !it.isFrontCamera) }
+        beginVitals()
+    }
+
+    fun cycleFlashMode() {
+        mutableUiState.update { current ->
+            val next = when (current.flashMode) {
+                CameraFlashMode.OFF -> CameraFlashMode.AUTO
+                CameraFlashMode.AUTO -> CameraFlashMode.ON
+                CameraFlashMode.ON -> CameraFlashMode.OFF
+            }
+            current.copy(flashMode = next)
+        }
+    }
+
+    fun toggleAutoCapture() {
+        val next = !mutableUiState.value.autoCaptureEnabled
+        mutableUiState.update { it.copy(autoCaptureEnabled = next) }
+        if (next) maybeAutoCapture()
+    }
+
+    fun retryVitals() {
+        beginVitals()
     }
 
     fun onCameraFrame(image: ImageProxy) {
-        if (mutableUiState.value.phase != CameraPhase.MEASURING || !vitalsRepository.snapshot.value.isRunning) {
+        val state = mutableUiState.value
+        val vitalsActive = state.vitalsStatus == VitalsStatus.MEASURING ||
+            state.vitalsStatus == VitalsStatus.READY
+        if (!vitalsActive || !vitalsRepository.snapshot.value.isRunning) {
             image.close()
             return
         }
@@ -91,28 +160,43 @@ class CameraViewModel(
             qualityAnalyzer.analyze(image)
         } catch (error: Exception) {
             image.close()
-            onCameraError(error.message ?: "VitalCam could not analyze the camera frame.")
+            failVitals(error.message ?: "Could not analyze the camera frame.")
             return
         }
-        val guidance = qualityAnalyzer.guidanceFor(quality)
-        mutableUiState.update { current ->
-            if (current.phase == CameraPhase.MEASURING) current.copy(guidance = guidance) else current
-        }
-        if (mutableUiState.value.phase == CameraPhase.MEASURING && vitalsRepository.snapshot.value.isRunning) {
+        updateQuality(quality)
+        val updatedState = mutableUiState.value
+        val stillActive = updatedState.vitalsStatus == VitalsStatus.MEASURING ||
+            updatedState.vitalsStatus == VitalsStatus.READY
+        if (stillActive && vitalsRepository.snapshot.value.isRunning) {
             vitalsRepository.submitFrame(image)
         } else {
             image.close()
         }
     }
 
+    fun updateQuality(sample: CameraQualitySample) {
+        val guidance = qualityAnalyzer.guidanceFor(sample)
+        mutableUiState.update { current ->
+            if (current.vitalsStatus == VitalsStatus.MEASURING ||
+                current.vitalsStatus == VitalsStatus.READY
+            ) {
+                current.copy(guidance = guidance)
+            } else {
+                current
+            }
+        }
+    }
+
     fun onCameraError(message: String) {
-        val phase = mutableUiState.value.phase
-        if (phase == CameraPhase.CAPTURED) return
-        failMeasurement(message)
+        if (mutableUiState.value.phase == CameraPhase.CAPTURED) return
+        stopVitalsInternal()
+        mutableUiState.update {
+            it.copy(phase = CameraPhase.ERROR, errorMessage = message)
+        }
     }
 
     fun onCaptureSucceeded(
-        capturedAtMillis: Long = System.currentTimeMillis(),
+        capturedAtMillis: Long = clock(),
         photo: Bitmap? = null,
     ) {
         if (mutableUiState.value.phase != CameraPhase.CAPTURING) {
@@ -124,19 +208,19 @@ class CameraViewModel(
                 phase = CameraPhase.CAPTURED,
                 capturedAtMillis = capturedAtMillis,
                 capturedPhoto = photo,
-                captureReading = it.reading,
+                captureReading = it.captureReading ?: it.reading,
                 errorMessage = null,
             )
         }
     }
 
-    fun onPhotoSaved(photo: SavedPhoto) {
+    fun onPhotoSaved(photo: SavedPhoto? = null) {
         if (mutableUiState.value.phase == CameraPhase.CAPTURED) {
-            lastAutoCaptureAtMillis = System.currentTimeMillis()
+            lastAutoCaptureAtMillis = clock()
             mutableUiState.value.capturedPhoto?.recycle()
             mutableUiState.update {
                 it.copy(
-                    phase = CameraPhase.MEASURING,
+                    phase = CameraPhase.READY,
                     capturedPhoto = null,
                     capturedAtMillis = null,
                     captureReading = null,
@@ -150,7 +234,7 @@ class CameraViewModel(
         mutableUiState.value.capturedPhoto?.recycle()
         mutableUiState.update {
             it.copy(
-                phase = CameraPhase.MEASURING,
+                phase = CameraPhase.READY,
                 capturedPhoto = null,
                 capturedAtMillis = null,
                 captureReading = null,
@@ -161,18 +245,33 @@ class CameraViewModel(
     fun onCaptureFailed(message: String) {
         if (mutableUiState.value.phase != CameraPhase.CAPTURING) return
         mutableUiState.update {
-            it.copy(phase = CameraPhase.MEASURING, errorMessage = null)
+            it.copy(
+                phase = CameraPhase.READY,
+                captureReading = null,
+                errorMessage = null,
+            )
         }
     }
 
     fun dismissError() {
         if (mutableUiState.value.phase == CameraPhase.ERROR) {
-            beginMeasurement()
+            mutableUiState.update {
+                it.copy(phase = CameraPhase.READY, errorMessage = null)
+            }
+            beginVitals()
         }
     }
 
+    fun canCaptureNow(): Boolean {
+        val state = mutableUiState.value
+        return state.phase == CameraPhase.READY &&
+            state.reading != null &&
+            state.reading.hasComplete &&
+            isReadingFresh()
+    }
+
     override fun onCleared() {
-        measurementJob?.cancel()
+        vitalsJob?.cancel()
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             try {
                 runCatching { vitalsRepository.stop() }
@@ -183,51 +282,76 @@ class CameraViewModel(
         }
     }
 
-    private fun beginMeasurement() {
+    private fun beginVitals() {
         qualityAnalyzer.reset()
         lastVitalsAtMillis = 0L
-        mutableUiState.value = CameraUiState(phase = CameraPhase.MEASURING)
-        measurementJob?.cancel()
-        measurementJob = viewModelScope.launch {
+        mutableUiState.update {
+            it.copy(
+                vitalsStatus = VitalsStatus.MEASURING,
+                vitalsErrorMessage = null,
+                guidance = CameraGuidance.WAITING,
+                reading = null,
+            )
+        }
+        vitalsJob?.cancel()
+        vitalsJob = viewModelScope.launch {
             try {
+                runCatching { vitalsRepository.stop() }
                 vitalsRepository.start()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                failMeasurement(
-                    error.message ?: "SmartSpectra could not start. Check your connection and try again.",
+                failVitals(
+                    error.message ?: "Vitals unavailable right now. Tap to retry.",
                 )
             }
         }
     }
 
-    private fun maybeAutoCapture() {
-        val state = mutableUiState.value
-        if (!state.reading.hasCompleteVitals() || !isReadingFresh()) return
-        val now = System.currentTimeMillis()
-        if (lastAutoCaptureAtMillis != 0L && now - lastAutoCaptureAtMillis < AUTO_CAPTURE_COOLDOWN_MILLIS) {
-            return
-        }
-        mutableUiState.update { it.copy(phase = CameraPhase.CAPTURING) }
+    private fun stopVitalsInternal() {
+        vitalsJob?.cancel()
+        vitalsJob = null
+        viewModelScope.launch { runCatching { vitalsRepository.stop() } }
     }
 
-    private fun isReadingFresh(): Boolean =
-        lastVitalsAtMillis != 0L && System.currentTimeMillis() - lastVitalsAtMillis <= MAX_READING_AGE_MILLIS
-
-    private fun failMeasurement(message: String) {
-        measurementJob?.cancel()
-        measurementJob = null
+    private fun failVitals(message: String) {
+        vitalsJob?.cancel()
+        vitalsJob = null
+        lastVitalsAtMillis = 0L
         mutableUiState.update {
-            it.copy(phase = CameraPhase.ERROR, errorMessage = message)
+            it.copy(
+                vitalsStatus = VitalsStatus.ERROR,
+                vitalsErrorMessage = message,
+                reading = null,
+                guidance = CameraGuidance.WAITING,
+            )
         }
         viewModelScope.launch { runCatching { vitalsRepository.stop() } }
     }
+
+    private fun maybeAutoCapture() {
+        val state = mutableUiState.value
+        if (!state.autoCaptureEnabled) return
+        if (state.phase != CameraPhase.READY) return
+        val reading = state.reading ?: return
+        if (!reading.hasComplete || !isReadingFresh()) return
+        val now = clock()
+        if (lastAutoCaptureAtMillis != 0L && now - lastAutoCaptureAtMillis < AUTO_CAPTURE_COOLDOWN_MILLIS) {
+            return
+        }
+        mutableUiState.update {
+            it.copy(
+                phase = CameraPhase.CAPTURING,
+                captureReading = reading,
+            )
+        }
+    }
+
+    private fun isReadingFresh(): Boolean =
+        lastVitalsAtMillis != 0L && clock() - lastVitalsAtMillis <= MAX_READING_AGE_MILLIS
 
     private companion object {
         const val MAX_READING_AGE_MILLIS = 45_000L
         const val AUTO_CAPTURE_COOLDOWN_MILLIS = 60_000L
     }
 }
-
-private fun VitalsReading?.hasCompleteVitals(): Boolean =
-    this?.pulseRateBpm != null && this.breathingRateBpm != null

@@ -27,6 +27,8 @@ class DemoVitalsRepository : VitalsRepository {
 
     override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot.asStateFlow()
 
+    override val isDemo: Boolean = true
+
     override suspend fun start() {
         mutableSnapshot.value = VitalsSnapshot(isRunning = true)
         emitJob?.cancel()

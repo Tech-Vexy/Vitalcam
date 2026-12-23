@@ -4,7 +4,13 @@ data class VitalsReading(
     val pulseRateBpm: Double? = null,
     val breathingRateBpm: Double? = null,
     val observedAtMillis: Long = System.currentTimeMillis(),
-)
+) {
+    val hasAny: Boolean
+        get() = pulseRateBpm != null || breathingRateBpm != null
+
+    val hasComplete: Boolean
+        get() = pulseRateBpm != null && breathingRateBpm != null
+}
 
 data class VitalsSnapshot(
     val reading: VitalsReading? = null,

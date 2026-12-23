@@ -21,5 +21,18 @@ class PhotoBadgeFormatterTest {
         assertEquals("Pulse 73 bpm", labels.pulse)
         assertEquals("Breathing 14 /min", labels.breathing)
         assertEquals("Jan 1, 1970 · 12:00 AM", labels.timestamp)
+        assertEquals("HR 73 bpm  ·  RR 14 /min", labels.compactVitals)
+    }
+
+    @Test
+    fun formatsPartialReadingCompactly() {
+        val labels = PhotoBadgeFormatter.format(
+            reading = VitalsReading(pulseRateBpm = 68.0),
+            capturedAtMillis = 0L,
+            locale = Locale.US,
+            zoneId = ZoneId.of("UTC"),
+        )
+
+        assertEquals("HR 68 bpm", labels.compactVitals)
     }
 }

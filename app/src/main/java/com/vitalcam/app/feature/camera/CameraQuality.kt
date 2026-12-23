@@ -18,14 +18,33 @@ enum class CameraGuidance {
 
 enum class CameraPhase {
     IDLE,
-    MEASURING,
+    READY,
     CAPTURING,
     CAPTURED,
     ERROR,
 }
 
+enum class VitalsStatus {
+    IDLE,
+    MEASURING,
+    READY,
+    ERROR,
+}
+
+enum class CameraFlashMode {
+    OFF,
+    AUTO,
+    ON,
+}
+
 data class CameraUiState(
     val phase: CameraPhase = CameraPhase.IDLE,
+    val isFrontCamera: Boolean = true,
+    val flashMode: CameraFlashMode = CameraFlashMode.OFF,
+    val autoCaptureEnabled: Boolean = false,
+    val isDemoMode: Boolean = false,
+    val vitalsStatus: VitalsStatus = VitalsStatus.IDLE,
+    val vitalsErrorMessage: String? = null,
     val guidance: CameraGuidance = CameraGuidance.WAITING,
     val reading: VitalsReading? = null,
     val capturedAtMillis: Long? = null,

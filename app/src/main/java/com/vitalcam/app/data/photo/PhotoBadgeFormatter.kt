@@ -11,6 +11,7 @@ data class PhotoBadgeLabels(
     val pulse: String,
     val breathing: String,
     val timestamp: String,
+    val compactVitals: String? = null,
 )
 
 object PhotoBadgeFormatter {
@@ -24,10 +25,18 @@ object PhotoBadgeFormatter {
             .ofPattern(TIMESTAMP_PATTERN, locale)
             .withZone(zoneId)
 
+        val pulseText = reading.pulseRateBpm?.roundToInt()?.let { "$it bpm" }
+        val breathingText = reading.breathingRateBpm?.roundToInt()?.let { "$it /min" }
+        val compactVitals = listOfNotNull(
+            pulseText?.let { "HR $it" },
+            breathingText?.let { "RR $it" },
+        ).takeIf { it.isNotEmpty() }?.joinToString("  ·  ")
+
         return PhotoBadgeLabels(
             pulse = "Pulse ${reading.pulseRateBpm?.roundToInt() ?: "—"} bpm",
             breathing = "Breathing ${reading.breathingRateBpm?.roundToInt() ?: "—"} /min",
             timestamp = timestampFormatter.format(Instant.ofEpochMilli(capturedAtMillis)),
+            compactVitals = compactVitals,
         )
     }
 

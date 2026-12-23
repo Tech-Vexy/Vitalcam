@@ -8,12 +8,12 @@ import com.vitalcam.app.data.vitals.VitalsSnapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,116 +31,221 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun successfulMeasurementCapturesOnlyAfterBothReadingsArrive() = runTest {
+    fun manualCaptureRequiresCompleteFreshVitals() = runTest {
+        var now = 100_000L
         val repository = FakeVitalsRepository()
-        val viewModel = own(CameraViewModel(repository, countdownSeconds = 1, measurementTimeoutMillis = 10_000))
+        val viewModel = own(CameraViewModel(repository, clock = { now }))
 
-        viewModel.startMeasurement(cameraPermissionGranted = true)
+        viewModel.onCameraReady(cameraPermissionGranted = true)
         runCurrent()
-        assertEquals(CameraPhase.MEASURING, viewModel.uiState.value.phase)
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
 
-        repository.emit(VitalsReading(pulseRateBpm = 72.0))
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertEquals(CameraPhase.MEASURING, viewModel.uiState.value.phase)
+        // No vitals yet -> shutter does nothing.
+        assertFalse(viewModel.canCaptureNow())
+        viewModel.captureNow()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
 
-        repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0))
+        // Partial vitals (pulse only) -> still measuring, cannot capture yet.
+        repository.emit(VitalsReading(pulseRateBpm = 72.0), updatedAtMillis = now)
         runCurrent()
+        assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
+        assertFalse(viewModel.canCaptureNow())
+        viewModel.captureNow()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Both vitals arrive -> ready to capture manually; auto-capture stays off by default.
+        repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0), updatedAtMillis = now)
+        runCurrent()
+        assertEquals(VitalsStatus.READY, viewModel.uiState.value.vitalsStatus)
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertTrue(viewModel.canCaptureNow())
+
+        // Stale reading cannot be captured.
+        now += 46_000L
+        assertFalse(viewModel.canCaptureNow())
+        viewModel.captureNow()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Fresh reading captures and retains the reading across save.
+        repository.emit(VitalsReading(pulseRateBpm = 74.0, breathingRateBpm = 15.0), updatedAtMillis = now)
+        runCurrent()
+        viewModel.captureNow()
+        assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+        assertEquals(74.0, viewModel.uiState.value.captureReading?.pulseRateBpm)
+
+        viewModel.onCaptureSucceeded(capturedAtMillis = now)
+        assertEquals(CameraPhase.CAPTURED, viewModel.uiState.value.phase)
+        assertEquals(now, viewModel.uiState.value.capturedAtMillis)
+    }
+
+    @Test
+    fun autoCaptureIsOptInAndRespectsCooldown() = runTest {
+        var now = 100_000L
+        val repository = FakeVitalsRepository()
+        val viewModel = own(CameraViewModel(repository, clock = { now }))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+
+        val reading = VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0)
+        repository.emit(reading, updatedAtMillis = now)
+        runCurrent()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Enabling auto-capture with a complete fresh reading triggers immediately.
+        viewModel.toggleAutoCapture()
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
 
-        viewModel.onCaptureSucceeded(capturedAtMillis = 456L)
+        viewModel.onCaptureSucceeded(capturedAtMillis = now)
+        viewModel.onPhotoSaved()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Within cooldown window -> does not auto-capture again.
+        now += 30_000L
+        repository.emit(reading, updatedAtMillis = now)
         runCurrent()
-        assertEquals(CameraPhase.CAPTURED, viewModel.uiState.value.phase)
-        assertEquals(456L, viewModel.uiState.value.capturedAtMillis)
-        assertEquals(1, repository.stopCalls)
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // After cooldown window -> auto-captures again.
+        now += 31_000L
+        repository.emit(reading, updatedAtMillis = now)
+        runCurrent()
+        assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+    }
+
+    @Test
+    fun vitalsFailureKeepsCameraReadyAndIsRetryable() = runTest {
+        val repository = FakeVitalsRepository()
+        repository.startFailure = IllegalStateException("Network unavailable")
+        val viewModel = own(CameraViewModel(repository))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+
+        // Camera preview remains READY while vitals show an inline retry state.
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertEquals(VitalsStatus.ERROR, viewModel.uiState.value.vitalsStatus)
+        assertTrue(viewModel.uiState.value.vitalsErrorMessage.orEmpty().contains("Network unavailable"))
+
+        repository.startFailure = null
+        viewModel.retryVitals()
+        runCurrent()
+
+        assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
+        assertNull(viewModel.uiState.value.vitalsErrorMessage)
+    }
+
+    @Test
+    fun switchCameraClearsReadingAndRestartsVitals() = runTest {
+        val repository = FakeVitalsRepository()
+        val viewModel = own(CameraViewModel(repository))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+        repository.emit(VitalsReading(pulseRateBpm = 70.0, breathingRateBpm = 14.0))
+        runCurrent()
+        assertEquals(VitalsStatus.READY, viewModel.uiState.value.vitalsStatus)
+        assertTrue(viewModel.uiState.value.isFrontCamera)
+
+        viewModel.switchCamera()
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.isFrontCamera)
+        assertNull(viewModel.uiState.value.reading)
+        assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
+        assertEquals(2, repository.startCalls)
     }
 
     @Test
     fun poorCameraQualityUpdatesGuidanceWithoutFailingMeasurement() = runTest {
         val repository = FakeVitalsRepository()
         val viewModel = own(CameraViewModel(repository))
-        viewModel.startMeasurement(cameraPermissionGranted = true)
+        viewModel.onCameraReady(cameraPermissionGranted = true)
         runCurrent()
 
         viewModel.updateQuality(CameraQualitySample(averageLuma = 30f, motion = 0f))
-
         assertEquals(CameraGuidance.ADD_LIGHT, viewModel.uiState.value.guidance)
-        assertEquals(CameraPhase.MEASURING, viewModel.uiState.value.phase)
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
 
         viewModel.updateQuality(CameraQualitySample(averageLuma = 110f, motion = 0.3f))
         assertEquals(CameraGuidance.HOLD_STILL, viewModel.uiState.value.guidance)
     }
 
     @Test
-    fun permissionDenialAndSdkFailureAreRecoverable() = runTest {
+    fun permissionDenialAndCameraErrorAreRecoverable() = runTest {
         val repository = FakeVitalsRepository()
         val viewModel = own(CameraViewModel(repository))
 
-        viewModel.startMeasurement(cameraPermissionGranted = false)
+        viewModel.onCameraReady(cameraPermissionGranted = false)
         assertEquals(CameraPhase.ERROR, viewModel.uiState.value.phase)
         assertEquals(0, repository.startCalls)
+
         viewModel.dismissError()
         runCurrent()
-        assertEquals(CameraPhase.IDLE, viewModel.uiState.value.phase)
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertEquals(1, repository.startCalls)
 
-        repository.startFailure = IllegalStateException("Network unavailable")
-        viewModel.startMeasurement(cameraPermissionGranted = true)
-        runCurrent()
+        viewModel.onCameraError("Camera disconnected")
         assertEquals(CameraPhase.ERROR, viewModel.uiState.value.phase)
-        assertTrue(viewModel.uiState.value.errorMessage.orEmpty().contains("Network unavailable"))
+        assertEquals("Camera disconnected", viewModel.uiState.value.errorMessage)
 
-        repository.startFailure = null
         viewModel.dismissError()
         runCurrent()
-        assertEquals(CameraPhase.IDLE, viewModel.uiState.value.phase)
-        assertFalse(repository.snapshot.value.isRunning)
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertNull(viewModel.uiState.value.errorMessage)
     }
 
     @Test
-    fun staleReadingsDoNotTriggerCapture() = runTest {
+    fun flashCyclesOffAutoOnOff() = runTest {
+        val viewModel = own(CameraViewModel(FakeVitalsRepository()))
+        assertEquals(CameraFlashMode.OFF, viewModel.uiState.value.flashMode)
+        viewModel.cycleFlashMode()
+        assertEquals(CameraFlashMode.AUTO, viewModel.uiState.value.flashMode)
+        viewModel.cycleFlashMode()
+        assertEquals(CameraFlashMode.ON, viewModel.uiState.value.flashMode)
+        viewModel.cycleFlashMode()
+        assertEquals(CameraFlashMode.OFF, viewModel.uiState.value.flashMode)
+    }
+
+    @Test
+    fun captureAndSaveFailuresReturnToReady() = runTest {
         val repository = FakeVitalsRepository()
-        val viewModel = own(CameraViewModel(repository, countdownSeconds = 1, measurementTimeoutMillis = 10_000))
-
-        viewModel.startMeasurement(cameraPermissionGranted = true)
+        val viewModel = own(CameraViewModel(repository))
+        viewModel.onCameraReady(cameraPermissionGranted = true)
         runCurrent()
-
-        repository.emit(
-            reading = VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0),
-            updatedAtMillis = System.currentTimeMillis() - 60_000,
-        )
-        advanceTimeBy(1_000)
-        runCurrent()
-        assertEquals(CameraPhase.MEASURING, viewModel.uiState.value.phase)
 
         repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0))
         runCurrent()
+
+        viewModel.captureNow()
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
-    }
+        viewModel.onCaptureFailed("Encode failed")
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertNull(viewModel.uiState.value.captureReading)
 
-    @Test
-    fun missingReadingsTimeoutToAnActionableError() = runTest {
-        val repository = FakeVitalsRepository()
-        val viewModel = own(CameraViewModel(repository, countdownSeconds = 0, measurementTimeoutMillis = 1_000))
-
-        viewModel.startMeasurement(cameraPermissionGranted = true)
-        runCurrent()
-        advanceTimeBy(1_000)
-        runCurrent()
-
-        assertEquals(CameraPhase.ERROR, viewModel.uiState.value.phase)
-        assertTrue(viewModel.uiState.value.errorMessage.orEmpty().contains("lighting"))
+        viewModel.captureNow()
+        viewModel.onCaptureSucceeded()
+        assertEquals(CameraPhase.CAPTURED, viewModel.uiState.value.phase)
+        viewModel.onSaveFailed()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertNull(viewModel.uiState.value.capturedAtMillis)
     }
 
     private class FakeVitalsRepository : VitalsRepository {
         private val mutableSnapshot = MutableStateFlow(VitalsSnapshot())
         override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot
+        override val isDemo: Boolean = true
         var startCalls = 0
         var stopCalls = 0
         var startFailure: Throwable? = null
 
         override suspend fun start() {
             startCalls += 1
-            startFailure?.let { throw it }
+            startFailure?.let {
+                mutableSnapshot.value = VitalsSnapshot(isRunning = false, errorMessage = it.message)
+                throw it
+            }
             mutableSnapshot.value = VitalsSnapshot(isRunning = true)
         }
 

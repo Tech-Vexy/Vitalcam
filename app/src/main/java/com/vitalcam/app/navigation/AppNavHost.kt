@@ -99,6 +99,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
         composable(Routes.GALLERY) {
             GalleryScreen(
                 historyRepository = historyRepository,
+                onBack = { navController.popBackStack() },
                 onEntryClick = { entryId -> navController.navigate("${Routes.DETAIL}/$entryId") },
             )
         }
@@ -124,6 +125,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                     } else {
                         DetailScreen(
                             photo = photo,
+                            isGeneratingInsight = pendingInsights[entryId] == true,
                             onBack = { navController.popBackStack() },
                             onShare = { shareSavedPhoto(context, photo) },
                             onDelete = {

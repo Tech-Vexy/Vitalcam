@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,6 +37,7 @@ import com.vitalcam.app.data.history.HistoryRepository
 import com.vitalcam.app.data.local.PhotoEntryEntity
 import com.vitalcam.app.data.local.toSavedPhoto
 import com.vitalcam.app.data.photo.PhotoBadgeFormatter
+import com.vitalcam.app.ui.components.GlassCard
 import kotlin.math.roundToInt
 
 @Composable
@@ -74,16 +74,19 @@ fun GalleryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    VitalsTrendChart(entries = entries.take(TREND_ENTRY_LIMIT))
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        VitalsTrendChart(entries = entries.take(TREND_ENTRY_LIMIT))
+                    }
                 }
                 items(entries, key = PhotoEntryEntity::id) { entry ->
                     val savedPhoto = entry.toSavedPhoto()
                     val labels = PhotoBadgeFormatter.format(savedPhoto.reading, savedPhoto.capturedAtMillis)
-                    Card(
+                    GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onEntryClick(entry.id) }
                             .semantics(mergeDescendants = true) {},
+                        contentPadding = 0.dp,
                     ) {
                         Column {
                             AsyncImage(

@@ -26,6 +26,7 @@ import coil3.compose.AsyncImage
 import com.vitalcam.app.R
 import com.vitalcam.app.data.photo.PhotoBadgeFormatter
 import com.vitalcam.app.data.photo.SavedPhoto
+import com.vitalcam.app.ui.components.GlassCard
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,19 +58,27 @@ fun DetailScreen(
                 .fillMaxWidth()
                 .weight(1f),
         )
-        Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
-        Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
-        Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
-        photo.insight?.let { insight ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.insight_title), style = MaterialTheme.typography.titleSmall)
-                Text(insight, style = MaterialTheme.typography.bodyMedium)
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
+                Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
+                Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
+                photo.insight?.let { insight ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.insight_title), style = MaterialTheme.typography.titleSmall)
+                        Text(insight, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.wellness_disclaimer),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
-        Text(
-            text = stringResource(R.string.wellness_disclaimer),
-            style = MaterialTheme.typography.bodySmall,
-        )
         OutlinedButton(
             onClick = onShare,
             enabled = !deleting,

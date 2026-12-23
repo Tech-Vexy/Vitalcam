@@ -12,10 +12,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.SavedStateHandle
@@ -38,6 +40,7 @@ import com.vitalcam.app.feature.detail.DetailScreen
 import com.vitalcam.app.feature.gallery.GalleryScreen
 import com.vitalcam.app.feature.placeholder.PlaceholderScreen
 import com.vitalcam.app.feature.result.ResultScreen
+import com.vitalcam.app.ui.theme.vitalCamGlassGradientColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -79,7 +82,11 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
     NavHost(
         navController = navController,
         startDestination = Routes.CAMERA,
-        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+        modifier = Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .background(
+                Brush.verticalGradient(vitalCamGlassGradientColors()),
+            ),
     ) {
         composable(Routes.CAMERA) {
             CameraScreen(

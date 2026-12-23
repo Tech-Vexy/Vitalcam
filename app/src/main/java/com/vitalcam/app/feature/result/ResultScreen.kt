@@ -21,6 +21,7 @@ import coil3.compose.AsyncImage
 import com.vitalcam.app.R
 import com.vitalcam.app.data.photo.PhotoBadgeFormatter
 import com.vitalcam.app.data.photo.SavedPhoto
+import com.vitalcam.app.ui.components.GlassCard
 
 @Composable
 fun ResultScreen(
@@ -52,39 +53,47 @@ fun ResultScreen(
                 .fillMaxWidth()
                 .weight(1f),
         )
-        Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
-        Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
-        Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
-        if (insight != null || insightPending) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.insight_title), style = MaterialTheme.typography.titleSmall)
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
+                Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
+                Text(labels.timestamp, style = MaterialTheme.typography.bodyMedium)
+                if (insight != null || insightPending) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.insight_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = insight ?: stringResource(R.string.insight_generating),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                if (historyWarning) {
+                    Text(
+                        text = stringResource(R.string.history_save_warning),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Button(onClick = onShare, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.share_photo))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onRetake) {
+                        Text(stringResource(R.string.retake_photo))
+                    }
+                    OutlinedButton(onClick = onOpenGallery) {
+                        Text(stringResource(R.string.open_gallery))
+                    }
+                }
                 Text(
-                    text = insight ?: stringResource(R.string.insight_generating),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = stringResource(R.string.wellness_disclaimer),
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
-        if (historyWarning) {
-            Text(
-                text = stringResource(R.string.history_save_warning),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Button(onClick = onShare, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.share_photo))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onRetake) {
-                Text(stringResource(R.string.retake_photo))
-            }
-            OutlinedButton(onClick = onOpenGallery) {
-                Text(stringResource(R.string.open_gallery))
-            }
-        }
-        Text(
-            text = stringResource(R.string.wellness_disclaimer),
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }

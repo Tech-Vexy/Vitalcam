@@ -39,6 +39,13 @@ android {
         buildConfigField("String", "NIM_API_KEY", "\"$nimApiKey\"")
         buildConfigField("String", "NIM_MODEL", "\"$nimModel\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // SmartSpectra ships a ~45 MB x86_64 native lib that physical devices
+        // never load; shipping only arm64-v8a keeps the APK installable on
+        // essentially all phones while roughly halving its size.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -58,6 +65,12 @@ android {
             } else {
                 null
             }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

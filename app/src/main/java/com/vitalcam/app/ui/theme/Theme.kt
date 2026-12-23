@@ -25,6 +25,14 @@ private val VitalCamDarkColors = darkColorScheme(
     surface = Color(0xFF101A1B),
 )
 
+/** Top/middle/bottom colors for the app-wide gradient backdrop behind glass surfaces. */
+@Composable
+fun vitalCamGlassGradientColors(): List<Color> = if (isSystemInDarkTheme()) {
+    listOf(Color(0xFF0E3B38), Color(0xFF14201F), Color(0xFF2A6B66))
+} else {
+    listOf(Color(0xFFD8EFEC), Color(0xFFEFF7F6), Color(0xFFB7E0DA))
+}
+
 @Composable
 fun VitalCamTheme(content: @Composable () -> Unit) {
     val colorScheme = if (isSystemInDarkTheme()) VitalCamDarkColors else VitalCamLightColors

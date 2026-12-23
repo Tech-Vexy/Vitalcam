@@ -1,6 +1,7 @@
 package com.vitalcam.app.feature.camera
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -60,6 +63,7 @@ import com.vitalcam.app.BuildConfig
 import com.vitalcam.app.R
 import com.vitalcam.app.data.photo.PhotoRepository
 import com.vitalcam.app.data.photo.SavedPhoto
+import com.vitalcam.app.ui.components.GlassCard
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
@@ -84,13 +88,27 @@ fun CameraScreen(
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var permissionDenied by remember { mutableStateOf(false) }
+    var canRequestPermissionAgain by remember { mutableStateOf(false) }
+    var autoRequested by rememberSaveable { mutableStateOf(false) }
     var captureInProgress by remember { mutableStateOf(false) }
     var savingPhoto by remember { mutableStateOf(false) }
     var saveErrorMessage by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         cameraPermissionGranted = granted
         permissionDenied = !granted
+        canRequestPermissionAgain = !granted && (context as? Activity)
+            ?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } == true
         if (!granted) cameraViewModel.startMeasurement(cameraPermissionGranted = false)
+    }
+
+    // Ask for camera access as soon as the screen appears instead of waiting
+    // for the user to tap start; Android only shows the dialog while it still
+    // can, otherwise the denial path below falls back to app settings.
+    LaunchedEffect(Unit) {
+        if (!autoRequested && !cameraPermissionGranted) {
+            autoRequested = true
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     fun savePhoto() {
@@ -319,86 +337,95 @@ fun CameraScreen(
                 }
         }
 
-        Text(
-            text = uiState.statusText(),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-            text = uiState.guidanceText(),
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall,
-        )
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = uiState.statusText(),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = uiState.guidanceText(),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                )
 
-        uiState.reading?.let { reading ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Text(reading.pulseRateBpm?.let { stringResource(R.string.pulse_reading, it.toInt()) } ?: stringResource(R.string.pulse_unavailable))
-                Text(reading.breathingRateBpm?.let { stringResource(R.string.breathing_reading, it.toInt()) } ?: stringResource(R.string.breathing_unavailable))
-            }
-        }
+                uiState.reading?.let { reading ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Text(reading.pulseRateBpm?.let { stringResource(R.string.pulse_reading, it.toInt()) } ?: stringResource(R.string.pulse_unavailable))
+                        Text(reading.breathingRateBpm?.let { stringResource(R.string.breathing_reading, it.toInt()) } ?: stringResource(R.string.breathing_unavailable))
+                    }
+                }
 
-        if (uiState.phase == CameraPhase.CAPTURED) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = ::requestSavePhoto, enabled = !savingPhoto) {
-                    Text(stringResource(if (savingPhoto) R.string.saving_photo else R.string.save_photo))
+                if (uiState.phase == CameraPhase.CAPTURED) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = ::requestSavePhoto, enabled = !savingPhoto) {
+                            Text(stringResource(if (savingPhoto) R.string.saving_photo else R.string.save_photo))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                cameraViewModel.startOver()
+                            },
+                        ) {
+                            Text(stringResource(R.string.retake_photo))
+                        }
+                    }
+                } else {
+                    Button(
+                        enabled = uiState.phase != CameraPhase.IDLE || cameraPermissionGranted,
+                        onClick = {
+                            when (uiState.phase) {
+                                CameraPhase.IDLE -> {
+                                    if (cameraPermissionGranted) cameraViewModel.startMeasurement(true)
+                                    else permissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                                CameraPhase.MEASURING, CameraPhase.CAPTURING -> cameraViewModel.cancelMeasurement()
+                                CameraPhase.CAPTURED, CameraPhase.SAVED -> {
+                                    cameraViewModel.startOver()
+                                }
+                                CameraPhase.ERROR -> cameraViewModel.dismissError()
+                            }
+                        },
+                    ) {
+                        Text(uiState.buttonText(cameraPermissionGranted))
+                    }
+                }
+                if (!cameraPermissionGranted && permissionDenied) {
+                    if (canRequestPermissionAgain) {
+                        TextButton(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                            Text(stringResource(R.string.grant_camera_permission))
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            }
+                            context.startActivity(settingsIntent)
+                        },
+                    ) {
+                        Text(stringResource(R.string.open_app_settings))
+                    }
                 }
                 OutlinedButton(
                     onClick = {
-                        cameraViewModel.startOver()
+                        if (uiState.phase == CameraPhase.MEASURING || uiState.phase == CameraPhase.CAPTURING) {
+                            cameraViewModel.cancelMeasurement()
+                        }
+                        onOpenGallery()
                     },
                 ) {
-                    Text(stringResource(R.string.retake_photo))
+                    Text(stringResource(R.string.open_gallery))
                 }
-            }
-        } else {
-            Button(
-                enabled = uiState.phase != CameraPhase.IDLE || cameraPermissionGranted,
-                onClick = {
-                    when (uiState.phase) {
-                        CameraPhase.IDLE -> {
-                            if (cameraPermissionGranted) cameraViewModel.startMeasurement(true)
-                            else permissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                        CameraPhase.MEASURING, CameraPhase.CAPTURING -> cameraViewModel.cancelMeasurement()
-                        CameraPhase.CAPTURED, CameraPhase.SAVED -> {
-                            cameraViewModel.startOver()
-                        }
-                        CameraPhase.ERROR -> cameraViewModel.dismissError()
-                    }
-                },
-            ) {
-                Text(uiState.buttonText(cameraPermissionGranted))
+                Text(
+                    text = stringResource(R.string.wellness_disclaimer),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
-        if (!cameraPermissionGranted && permissionDenied) {
-            TextButton(
-                onClick = {
-                    val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                    }
-                    context.startActivity(settingsIntent)
-                },
-            ) {
-                Text(stringResource(R.string.open_app_settings))
-            }
-        }
-        OutlinedButton(
-            onClick = {
-                if (uiState.phase == CameraPhase.MEASURING || uiState.phase == CameraPhase.CAPTURING) {
-                    cameraViewModel.cancelMeasurement()
-                }
-                onOpenGallery()
-            },
-        ) {
-            Text(stringResource(R.string.open_gallery))
-        }
-        Text(
-            text = stringResource(R.string.wellness_disclaimer),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 
     if (uiState.phase == CameraPhase.ERROR) {

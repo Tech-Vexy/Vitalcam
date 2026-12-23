@@ -3,11 +3,36 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Camera body -->
     <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M20,54h15l8,-16l13,34l10,-24l7,6h15"
+        android:fillColor="#00000000"
+        android:pathData="M32,46 L76,46 Q82,46 82,52 L82,70 Q82,76 76,76 L32,76 Q26,76 26,70 L26,52 Q26,46 32,46 Z"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="6" />
+        android:strokeWidth="5" />
+    <!-- Camera top bump -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,46 L44,38 Q44,32 50,32 L58,32 Q64,32 64,38 L64,46"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5" />
+    <!-- Lens -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,40 a14,14 0 1,0 0.01,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5" />
+    <!-- Pulse / vitals glyph inside the lens -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,54 h4 l3,-6 l5,12 l3,-9 h4"
+        android:strokeColor="#FF7FD8C9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4" />
 </vector>

@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PhotoEntryEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class VitalCamDatabase : RoomDatabase() {
@@ -24,7 +24,7 @@ abstract class VitalCamDatabase : RoomDatabase() {
                 context.applicationContext,
                 VitalCamDatabase::class.java,
                 DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
 
         private const val DATABASE_NAME = "vitalcam.db"
@@ -32,6 +32,39 @@ abstract class VitalCamDatabase : RoomDatabase() {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE photo_entries ADD COLUMN insight TEXT")
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_photo_entries_photoUri`")
+                db.execSQL("ALTER TABLE `photo_entries` RENAME TO `photo_entries_v2`")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `photo_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `photoUri` TEXT NOT NULL,
+                        `pulseRateBpm` REAL,
+                        `breathingRateBpm` REAL,
+                        `capturedAtMillis` INTEGER NOT NULL,
+                        `insight` TEXT
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `photo_entries` (
+                        `id`, `photoUri`, `pulseRateBpm`, `breathingRateBpm`, `capturedAtMillis`, `insight`
+                    )
+                    SELECT `id`, `photoUri`, `pulseRateBpm`, `breathingRateBpm`, `capturedAtMillis`, `insight`
+                    FROM `photo_entries_v2`
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE `photo_entries_v2`")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_photo_entries_photoUri` " +
+                        "ON `photo_entries` (`photoUri`)",
+                )
             }
         }
     }

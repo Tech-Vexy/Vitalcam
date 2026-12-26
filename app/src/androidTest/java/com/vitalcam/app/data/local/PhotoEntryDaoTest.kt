@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -60,8 +61,25 @@ class PhotoEntryDaoTest {
 
         assertEquals(listOf(2_000L, 1_000L), entries.map { it.capturedAtMillis })
         assertEquals("content://photos/newer", entries.first().photoUri)
-        assertEquals(82.0, entries.first().pulseRateBpm, 0.0)
-        assertEquals(16.0, entries.first().breathingRateBpm, 0.0)
+        assertEquals(82.0, entries.first().pulseRateBpm!!, 0.0)
+        assertEquals(16.0, entries.first().breathingRateBpm!!, 0.0)
+    }
+
+    @Test
+    fun entriesCanPersistWithoutVitals() = runBlocking {
+        val entryId = dao.insert(
+            PhotoEntryEntity(
+                photoUri = "content://photos/no-vitals",
+                pulseRateBpm = null,
+                breathingRateBpm = null,
+                capturedAtMillis = 4_000L,
+            ),
+        )
+
+        val entry = dao.observeById(entryId).first()
+
+        assertNull(entry?.pulseRateBpm)
+        assertNull(entry?.breathingRateBpm)
     }
 
     @Test

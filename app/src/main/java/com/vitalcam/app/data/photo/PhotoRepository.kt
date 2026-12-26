@@ -30,9 +30,6 @@ class PhotoRepository(context: Context) {
         reading: VitalsReading,
         capturedAtMillis: Long,
     ): SavedPhoto = withContext(Dispatchers.IO) {
-        require(reading.pulseRateBpm != null && reading.breathingRateBpm != null) {
-            "Both stable pulse and breathing readings are required to save a VitalCam photo."
-        }
         if (!hasRequiredStoragePermission()) {
             throw SecurityException("Storage permission is required to save photos on this Android version.")
         }

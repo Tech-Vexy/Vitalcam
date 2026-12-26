@@ -18,8 +18,8 @@ class HistoryRepository(
     suspend fun save(photo: SavedPhoto): Long = photoEntryDao.insert(
         PhotoEntryEntity(
             photoUri = photo.uri.toString(),
-            pulseRateBpm = requireNotNull(photo.reading.pulseRateBpm),
-            breathingRateBpm = requireNotNull(photo.reading.breathingRateBpm),
+            pulseRateBpm = photo.reading.pulseRateBpm,
+            breathingRateBpm = photo.reading.breathingRateBpm,
             capturedAtMillis = photo.capturedAtMillis,
         ),
     )

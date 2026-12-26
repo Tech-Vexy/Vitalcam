@@ -4,6 +4,7 @@ import com.vitalcam.app.data.vitals.VitalsReading
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PhotoBadgeFormatterTest {
@@ -34,5 +35,19 @@ class PhotoBadgeFormatterTest {
         )
 
         assertEquals("HR 68 bpm", labels.compactVitals)
+    }
+
+    @Test
+    fun formatsMissingReadingAsUnavailable() {
+        val labels = PhotoBadgeFormatter.format(
+            reading = VitalsReading(),
+            capturedAtMillis = 0L,
+            locale = Locale.US,
+            zoneId = ZoneId.of("UTC"),
+        )
+
+        assertEquals("Pulse — bpm", labels.pulse)
+        assertEquals("Breathing — /min", labels.breathing)
+        assertNull(labels.compactVitals)
     }
 }

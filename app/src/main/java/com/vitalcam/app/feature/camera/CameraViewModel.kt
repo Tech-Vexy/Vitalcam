@@ -2,6 +2,7 @@ package com.vitalcam.app.feature.camera
 
 import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vitalcam.app.BuildConfig
@@ -39,8 +40,10 @@ class CameraViewModel(
     )
     private val qualityAnalyzer = CameraQualityAnalyzer()
     private var vitalsJob: Job? = null
+    private var previewSurfaceProvider: Preview.SurfaceProvider? = null
     private var lastVitalsAtMillis = 0L
     private var lastAutoCaptureAtMillis = 0L
+    private var lastQualityAnalysisAtMillis = 0L
 
     val uiState: StateFlow<CameraUiState> = mutableUiState.asStateFlow()
 
@@ -81,14 +84,14 @@ class CameraViewModel(
     /**
      * Activates the camera immediately once permission is granted and starts
      * live vitals measurement alongside the preview. Vitals errors show an
-     * inline retry state on the vitals chip instead of blacking out the camera.
+     * inline retry state in the side vitals panel instead of blacking out the camera.
      */
     fun onCameraReady(cameraPermissionGranted: Boolean) {
         if (!cameraPermissionGranted) {
             mutableUiState.update {
                 it.copy(
                     phase = CameraPhase.ERROR,
-                    errorMessage = "Camera permission is required to open the camera and measure vitals.",
+                    errorMessage = "Camera permission is required to open the camera and take photos.",
                 )
             }
             return
@@ -96,13 +99,23 @@ class CameraViewModel(
         val state = mutableUiState.value
         if (state.phase == CameraPhase.IDLE) {
             mutableUiState.update { it.copy(phase = CameraPhase.READY, errorMessage = null) }
-            if (state.vitalsStatus == VitalsStatus.IDLE) {
-                beginVitals()
-            }
-        } else if (state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
+        }
+        if (mutableUiState.value.vitalsStatus == VitalsStatus.IDLE && canStartVitals()) {
             beginVitals()
         }
     }
+
+    fun onPreviewSurfaceProvider(provider: Preview.SurfaceProvider?) {
+        previewSurfaceProvider = provider
+        vitalsRepository.setPreviewSurfaceProvider(provider)
+        val state = mutableUiState.value
+        if (state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
+            beginVitals()
+        }
+    }
+
+    private fun canStartVitals(): Boolean =
+        vitalsRepository.isDemo || previewSurfaceProvider != null
 
     /**
      * Stops the active SmartSpectra session while the camera screen is stopped
@@ -119,6 +132,8 @@ class CameraViewModel(
                 vitalsHint = null,
                 guidance = CameraGuidance.WAITING,
                 reading = null,
+                lastCapturedInfo = null,
+                captureErrorMessage = null,
             )
         }
     }
@@ -127,18 +142,17 @@ class CameraViewModel(
     fun startMeasurement(cameraPermissionGranted: Boolean) = onCameraReady(cameraPermissionGranted)
 
     /**
-     * Captures a photo only when fresh pulse and breathing readings are both
-     * locked in, ensuring every VitalCam entry carries real vitals.
+     * Captures a photo as soon as the camera is ready. SmartSpectra keeps
+     * measuring in the background, and the latest available reading is attached
+     * as metadata even when it is partial or not yet available.
      */
     fun captureNow() {
         val state = mutableUiState.value
         if (state.phase != CameraPhase.READY) return
-        val reading = state.reading ?: return
-        if (!reading.hasComplete || !isReadingFresh()) return
         mutableUiState.update {
             it.copy(
                 phase = CameraPhase.CAPTURING,
-                captureReading = reading,
+                captureReading = state.reading ?: VitalsReading(observedAtMillis = clock()),
             )
         }
     }
@@ -180,6 +194,15 @@ class CameraViewModel(
             image.close()
             return
         }
+
+        // Analyze lighting and motion a few times per second, not on every frame:
+        // the guidance changes slowly, and the other frames still go to measurement.
+        val now = clock()
+        if (now - lastQualityAnalysisAtMillis < QUALITY_ANALYSIS_INTERVAL_MILLIS) {
+            vitalsRepository.submitFrame(image)
+            return
+        }
+        lastQualityAnalysisAtMillis = now
 
         val quality = try {
             qualityAnalyzer.analyze(image)
@@ -241,6 +264,13 @@ class CameraViewModel(
 
     fun onPhotoSaved(photo: SavedPhoto? = null) {
         if (mutableUiState.value.phase == CameraPhase.CAPTURED) {
+            val savedAtMillis = photo?.capturedAtMillis
+                ?: mutableUiState.value.capturedAtMillis
+                ?: clock()
+            val savedReading = photo?.reading
+                ?: mutableUiState.value.captureReading
+                ?: mutableUiState.value.reading
+                ?: VitalsReading(observedAtMillis = savedAtMillis)
             lastAutoCaptureAtMillis = clock()
             mutableUiState.value.capturedPhoto?.recycle()
             mutableUiState.update {
@@ -249,8 +279,19 @@ class CameraViewModel(
                     capturedPhoto = null,
                     capturedAtMillis = null,
                     captureReading = null,
+                    lastCapturedInfo = CapturedVitalsInfo(
+                        reading = savedReading,
+                        capturedAtMillis = savedAtMillis,
+                        isDemoMode = it.isDemoMode,
+                    ),
                 )
             }
+        }
+    }
+
+    fun dismissCapturedInfo() {
+        if (mutableUiState.value.lastCapturedInfo != null) {
+            mutableUiState.update { it.copy(lastCapturedInfo = null) }
         }
     }
 
@@ -273,8 +314,14 @@ class CameraViewModel(
             it.copy(
                 phase = CameraPhase.READY,
                 captureReading = null,
-                errorMessage = null,
+                captureErrorMessage = message,
             )
+        }
+    }
+
+    fun dismissCaptureError() {
+        if (mutableUiState.value.captureErrorMessage != null) {
+            mutableUiState.update { it.copy(captureErrorMessage = null) }
         }
     }
 
@@ -287,16 +334,13 @@ class CameraViewModel(
         }
     }
 
-    fun canCaptureNow(): Boolean {
-        val state = mutableUiState.value
-        return state.phase == CameraPhase.READY &&
-            state.reading != null &&
-            state.reading.hasComplete &&
-            isReadingFresh()
-    }
+    fun canCaptureNow(): Boolean = mutableUiState.value.phase == CameraPhase.READY
+
+    fun capturePreviewBitmap(): Bitmap? = vitalsRepository.latestPreviewBitmap()
 
     override fun onCleared() {
         vitalsJob?.cancel()
+        vitalsRepository.setPreviewSurfaceProvider(null)
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             try {
                 runCatching { vitalsRepository.stop() }
@@ -308,8 +352,10 @@ class CameraViewModel(
     }
 
     private fun beginVitals() {
+        if (!vitalsRepository.isDemo && previewSurfaceProvider == null) return
         qualityAnalyzer.reset()
         lastVitalsAtMillis = 0L
+        lastQualityAnalysisAtMillis = 0L
         mutableUiState.update {
             it.copy(
                 vitalsStatus = VitalsStatus.MEASURING,
@@ -323,6 +369,7 @@ class CameraViewModel(
         vitalsJob = viewModelScope.launch {
             try {
                 runCatching { vitalsRepository.stop() }
+                vitalsRepository.setFrontCamera(mutableUiState.value.isFrontCamera)
                 vitalsRepository.start()
             } catch (error: CancellationException) {
                 throw error
@@ -380,5 +427,6 @@ class CameraViewModel(
     private companion object {
         const val MAX_READING_AGE_MILLIS = 45_000L
         const val AUTO_CAPTURE_COOLDOWN_MILLIS = 60_000L
+        const val QUALITY_ANALYSIS_INTERVAL_MILLIS = 250L
     }
 }

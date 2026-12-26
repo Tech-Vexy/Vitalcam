@@ -1,6 +1,8 @@
 package com.vitalcam.app.data.vitals
 
+import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import kotlinx.coroutines.flow.StateFlow
 
 interface VitalsRepository {
@@ -9,6 +11,13 @@ interface VitalsRepository {
     /** True when the repository emits simulated readings instead of live sensor data. */
     val isDemo: Boolean
         get() = false
+
+    fun setPreviewSurfaceProvider(provider: Preview.SurfaceProvider?) = Unit
+
+    fun setFrontCamera(frontCamera: Boolean) = Unit
+
+    /** Returns an owned copy of the latest camera frame suitable for saving, or null. */
+    fun latestPreviewBitmap(): Bitmap? = null
 
     suspend fun start()
 

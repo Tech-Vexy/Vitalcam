@@ -179,6 +179,9 @@ fun CameraScreen(
     LaunchedEffect(cameraPermissionGranted) {
         if (cameraPermissionGranted) cameraViewModel.onCameraReady(true)
     }
+    LaunchedEffect(previewView) {
+        cameraViewModel.onPreviewSurfaceProvider(previewView?.surfaceProvider)
+    }
 
     // Keep ImageCapture flash mode in sync without rebinding the camera.
     LaunchedEffect(imageCapture, uiState.flashMode) {
@@ -297,10 +300,10 @@ fun CameraScreen(
         CameraSelector.LENS_FACING_BACK
     }
 
-    DisposableEffect(lifecycleOwner, cameraActive, previewView, lensFacing, cameraViewModel) {
+    DisposableEffect(lifecycleOwner, cameraActive, previewView, lensFacing, cameraViewModel, uiState.isDemoMode) {
         var provider: ProcessCameraProvider? = null
         var disposed = false
-        if (cameraActive && previewView != null) {
+        if (cameraActive && previewView != null && uiState.isDemoMode) {
             val providerFuture = ProcessCameraProvider.getInstance(context)
             providerFuture.addListener({
                 try {
@@ -373,12 +376,36 @@ fun CameraScreen(
         onDispose { cameraExecutor.shutdown() }
     }
 
-    LaunchedEffect(uiState.phase, imageCapture) {
+    LaunchedEffect(uiState.phase, imageCapture, uiState.isDemoMode) {
         if (uiState.phase != CameraPhase.CAPTURING) {
             captureInProgress = false
             return@LaunchedEffect
         }
         if (captureInProgress) return@LaunchedEffect
+
+        if (!uiState.isDemoMode) {
+            captureInProgress = true
+            triggerShutterFlash()
+            scope.launch {
+                var bitmap: Bitmap? = null
+                var attempts = 0
+                while (bitmap == null && attempts < 20) {
+                    bitmap = cameraViewModel.capturePreviewBitmap()
+                    if (bitmap == null) {
+                        delay(50)
+                        attempts += 1
+                    }
+                }
+                if (bitmap != null) {
+                    cameraViewModel.onCaptureSucceeded(photo = bitmap)
+                } else {
+                    captureInProgress = false
+                    cameraViewModel.onCaptureFailed(context.getString(R.string.capture_failed))
+                }
+            }
+            return@LaunchedEffect
+        }
+
         val capture = imageCapture ?: return@LaunchedEffect
         val mirrorHorizontally = uiState.isFrontCamera
 
@@ -458,6 +485,11 @@ fun CameraScreen(
                         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                         previewView = this
+                    }
+                },
+                onRelease = { releasedView ->
+                    if (previewView === releasedView) {
+                        cameraViewModel.onPreviewSurfaceProvider(null)
                     }
                 },
             )

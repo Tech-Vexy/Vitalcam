@@ -2,6 +2,7 @@ package com.vitalcam.app.feature.camera
 
 import android.graphics.Bitmap
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vitalcam.app.BuildConfig
@@ -39,6 +40,7 @@ class CameraViewModel(
     )
     private val qualityAnalyzer = CameraQualityAnalyzer()
     private var vitalsJob: Job? = null
+    private var previewSurfaceProvider: Preview.SurfaceProvider? = null
     private var lastVitalsAtMillis = 0L
     private var lastAutoCaptureAtMillis = 0L
 
@@ -96,13 +98,23 @@ class CameraViewModel(
         val state = mutableUiState.value
         if (state.phase == CameraPhase.IDLE) {
             mutableUiState.update { it.copy(phase = CameraPhase.READY, errorMessage = null) }
-            if (state.vitalsStatus == VitalsStatus.IDLE) {
-                beginVitals()
-            }
-        } else if (state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
+        }
+        if (mutableUiState.value.vitalsStatus == VitalsStatus.IDLE && canStartVitals()) {
             beginVitals()
         }
     }
+
+    fun onPreviewSurfaceProvider(provider: Preview.SurfaceProvider?) {
+        previewSurfaceProvider = provider
+        vitalsRepository.setPreviewSurfaceProvider(provider)
+        val state = mutableUiState.value
+        if (state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
+            beginVitals()
+        }
+    }
+
+    private fun canStartVitals(): Boolean =
+        vitalsRepository.isDemo || previewSurfaceProvider != null
 
     /**
      * Stops the active SmartSpectra session while the camera screen is stopped
@@ -295,8 +307,11 @@ class CameraViewModel(
             isReadingFresh()
     }
 
+    fun capturePreviewBitmap(): Bitmap? = vitalsRepository.latestPreviewBitmap()
+
     override fun onCleared() {
         vitalsJob?.cancel()
+        vitalsRepository.setPreviewSurfaceProvider(null)
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             try {
                 runCatching { vitalsRepository.stop() }
@@ -308,6 +323,7 @@ class CameraViewModel(
     }
 
     private fun beginVitals() {
+        if (!vitalsRepository.isDemo && previewSurfaceProvider == null) return
         qualityAnalyzer.reset()
         lastVitalsAtMillis = 0L
         mutableUiState.update {
@@ -323,6 +339,7 @@ class CameraViewModel(
         vitalsJob = viewModelScope.launch {
             try {
                 runCatching { vitalsRepository.stop() }
+                vitalsRepository.setFrontCamera(mutableUiState.value.isFrontCamera)
                 vitalsRepository.start()
             } catch (error: CancellationException) {
                 throw error

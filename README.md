@@ -4,7 +4,7 @@ VitalCam is a Kotlin/Jetpack Compose Android wellbeing diary for the Presage Sma
 
 ## Features
 
-- CameraX front-camera preview, countdown, and lighting/stillness guidance.
+- Front-camera preview, countdown, and lighting/stillness guidance.
 - SmartSpectra pulse and breathing measurements; photo capture waits for stable values.
 - High-contrast timestamped badge, MediaStore save, result screen, and Android share sheet.
 - Local Room history, gallery/detail views, simple recent-trend chart, and entry deletion.
@@ -29,14 +29,14 @@ VitalCam is a Kotlin/Jetpack Compose Android wellbeing diary for the Presage Sma
 ## Architecture
 
 - `CameraViewModel` owns countdown, guidance, stable-reading gating, and recoverable capture state.
-- `SmartSpectraVitalsRepository` adapts SmartSpectra custom input and metrics; CameraX submits `ImageProxy` frames.
+- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; VitalCam saves a copy of the SDK's latest image-output frame. CameraX remains the capture path only in no-key demo mode.
 - `PhotoRepository` stamps and saves photos; `HistoryRepository` and Room keep the URI, readings, capture time, and AI insight locally.
 - `InsightRepository` calls NVIDIA NIM through Koog's OpenAI-compatible prompt executor after each save; insights are best-effort and skipped without `NIM_API_KEY`.
 - Compose Navigation routes camera, result, gallery, and detail screens. Coil loads saved local image URIs.
 
 ## Consent, privacy, and data handling
 
-- VitalCam requests Android camera permission before opening the camera. Measurement starts only after the user presses the start button; frames are sent to SmartSpectra through its on-device custom-input API and are not stored as raw video by VitalCam.
+- VitalCam requests Android camera permission before opening the camera. Measurement starts only after the user presses the start button; the SmartSpectra SDK owns camera capture and processes frames on-device, while VitalCam does not store raw video.
 - SmartSpectra's aggregate session telemetry is explicitly disabled with `enableTelemetry = false`. The SDK can still contact Presage for authentication, entitlement, or model-related requests; see [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy) and Presage's [privacy policy](https://api.physiology.presagetech.com/privacypolicy).
 - Stamped JPEGs are saved to the device's `Pictures/VitalCam` MediaStore collection. Room stores the photo URI, pulse, breathing rate, capture timestamp, and optional AI insight in app-private storage; no VitalCam account, backend, or cloud sync is used.
 - Sharing is user-initiated through Android's chooser. The selected recipient receives the chosen photo under that service's own policies.

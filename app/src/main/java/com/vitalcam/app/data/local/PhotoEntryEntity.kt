@@ -18,6 +18,8 @@ data class PhotoEntryEntity(
     val breathingRateBpm: Double?,
     val capturedAtMillis: Long,
     val insight: String? = null,
+    val facialExpression: String? = null,
+    val facialExpressionConfidence: Float? = null,
 )
 
 fun PhotoEntryEntity.toSavedPhoto(): SavedPhoto = SavedPhoto(
@@ -25,6 +27,8 @@ fun PhotoEntryEntity.toSavedPhoto(): SavedPhoto = SavedPhoto(
     reading = VitalsReading(
         pulseRateBpm = pulseRateBpm,
         breathingRateBpm = breathingRateBpm,
+        facialExpression = facialExpression,
+        facialExpressionConfidence = facialExpressionConfidence,
         observedAtMillis = capturedAtMillis,
     ),
     capturedAtMillis = capturedAtMillis,

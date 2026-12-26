@@ -148,7 +148,7 @@ private fun shareSavedPhoto(context: Context, photo: SavedPhoto) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "image/jpeg"
         putExtra(Intent.EXTRA_STREAM, photo.uri)
-        clipData = ClipData.newUri(context.contentResolver, "VitalCam photo", photo.uri)
+        clipData = ClipData.newUri(context.contentResolver, "VitalsCam photo", photo.uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(

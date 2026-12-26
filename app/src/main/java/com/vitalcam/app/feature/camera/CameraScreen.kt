@@ -292,7 +292,7 @@ fun CameraScreen(
                         cameraViewModel.onCameraReady(true)
                     }
                 }
-                Lifecycle.Event.ON_STOP -> cameraViewModel.onHostStopped()
+                Lifecycle.Event.ON_PAUSE -> cameraViewModel.onHostStopped()
                 else -> Unit
             }
         }
@@ -397,7 +397,9 @@ fun CameraScreen(
                 var bitmap: Bitmap? = null
                 var attempts = 0
                 while (bitmap == null && attempts < 20) {
-                    bitmap = cameraViewModel.capturePreviewBitmap()
+                    // Prefer PreviewView's TextureView bitmap so SmartSpectra doesn't
+                    // have to emit per-frame imageOutput Bitmaps during streaming.
+                    bitmap = previewView?.bitmap ?: cameraViewModel.capturePreviewBitmap()
                     if (bitmap == null) {
                         delay(50)
                         attempts += 1
@@ -759,6 +761,13 @@ private fun LiveVitalsPanel(
     val reading = uiState.captureReading ?: uiState.reading
     val pulse = reading?.pulseRateBpm?.roundToInt()?.toString() ?: "—"
     val breathing = reading?.breathingRateBpm?.roundToInt()?.toString() ?: "—"
+    val expression = reading?.facialExpression?.takeIf { it.isNotBlank() } ?: "—"
+    val expressionConfidence = reading?.facialExpressionConfidence?.roundToInt()?.takeIf { it > 0 }
+    val expressionDisplay = if (expression != "—" && expressionConfidence != null) {
+        "$expression $expressionConfidence%"
+    } else {
+        expression
+    }
     val isError = uiState.vitalsStatus == VitalsStatus.ERROR
     val statusText = stringResource(
         when (uiState.vitalsStatus) {
@@ -785,7 +794,7 @@ private fun LiveVitalsPanel(
 
     Surface(
         modifier = modifier
-            .width(132.dp)
+            .width(148.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = isError, onClick = onRetry)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -838,6 +847,10 @@ private fun LiveVitalsPanel(
                 label = stringResource(R.string.vitals_rr_label),
                 value = if (breathing == "—") "—" else "$breathing /min",
             )
+            VitalsMetricRow(
+                label = stringResource(R.string.vitals_expr_label),
+                value = expressionDisplay,
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -875,13 +888,14 @@ private fun CapturedVitalsInfoPanel(
     }
     val pulse = info.reading.pulseRateBpm?.roundToInt()?.toString() ?: "—"
     val breathing = info.reading.breathingRateBpm?.roundToInt()?.toString() ?: "—"
+    val expression = info.reading.facialExpression?.takeIf { it.isNotBlank() } ?: "—"
     val timeParts = remember(labels.timestamp) {
         labels.timestamp.split(" · ").map(String::trim).filter(String::isNotEmpty)
     }
 
     Surface(
         modifier = modifier
-            .width(128.dp)
+            .width(140.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onDismiss)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -933,6 +947,10 @@ private fun CapturedVitalsInfoPanel(
             VitalsMetricRow(
                 label = stringResource(R.string.vitals_rr_label),
                 value = if (breathing == "—") "—" else "$breathing /min",
+            )
+            VitalsMetricRow(
+                label = stringResource(R.string.vitals_expr_label),
+                value = expression,
             )
             Box(
                 modifier = Modifier

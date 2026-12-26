@@ -1,4 +1,4 @@
-# VitalCam release shrinking rules.
+# VitalsCam release shrinking rules.
 # Library consumer rules (Room, kotlinx.serialization, Koog, CameraX) cover
 # their own models; keep only what reflection-based frameworks need here.
 

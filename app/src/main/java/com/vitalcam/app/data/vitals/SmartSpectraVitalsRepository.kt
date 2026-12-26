@@ -11,6 +11,7 @@ import com.presagetech.smartspectra.SmartSpectraError
 import com.presagetech.smartspectra.SmartSpectraSdk
 import com.presagetech.smartspectra.ValidationStatus
 import com.presagetech.smartspectra.proto.MetricsProto
+import com.presagetech.smartspectra.proto.MetricsProto.ExpressionType
 import com.vitalcam.app.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +36,7 @@ class SmartSpectraVitalsRepository(
     private var previewSurfaceProvider: Preview.SurfaceProvider? = null
     private var lastPulseStableAtMillis = 0L
     private var lastBreathingStableAtMillis = 0L
+    private var lastExpressionAtMillis = 0L
     private var lastPublishedAtMillis = 0L
 
     override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot.asStateFlow()
@@ -42,14 +44,24 @@ class SmartSpectraVitalsRepository(
     private val metricsObserver = Observer<MetricsProto.Metrics?> { metrics ->
         if (!acceptingSessionCallbacks || metrics == null) return@Observer
         val now = System.currentTimeMillis()
-        val pulseSample = metrics.cardio.pulseRateList.lastOrNull {
-            it.stable && it.value in PULSE_RANGE
+        val pulseSample = if (metrics.hasCardio()) {
+            metrics.cardio.pulseRateList.lastOrNull {
+                it.stable && it.value in PULSE_RANGE
+            }
+        } else {
+            null
         }
-        val breathingSample = metrics.breathing.rateList.lastOrNull {
-            it.stable && it.value in BREATHING_RANGE
+        val breathingSample = if (metrics.hasBreathing()) {
+            metrics.breathing.rateList.lastOrNull {
+                it.stable && it.value in BREATHING_RANGE
+            }
+        } else {
+            null
         }
+        val expressionScore = extractTopExpression(metrics)
         if (pulseSample != null) lastPulseStableAtMillis = now
         if (breathingSample != null) lastBreathingStableAtMillis = now
+        if (expressionScore != null) lastExpressionAtMillis = now
 
         val previous = mutableSnapshot.value.reading
         // Carry a metric forward only while its stable samples are recent, so a
@@ -58,7 +70,13 @@ class SmartSpectraVitalsRepository(
             ?: previous?.pulseRateBpm?.takeIf { now - lastPulseStableAtMillis <= MAX_METRIC_AGE_MILLIS }
         val breathingRate = breathingSample?.value?.toDouble()
             ?: previous?.breathingRateBpm?.takeIf { now - lastBreathingStableAtMillis <= MAX_METRIC_AGE_MILLIS }
-        if (pulseRate == null && breathingRate == null) return@Observer
+        val expressionFresh = previous?.facialExpression != null &&
+            now - lastExpressionAtMillis <= MAX_METRIC_AGE_MILLIS
+        val facialExpression = expressionScore?.first
+            ?: previous?.facialExpression?.takeIf { expressionFresh }
+        val facialExpressionConfidence = expressionScore?.second
+            ?: previous?.facialExpressionConfidence?.takeIf { expressionFresh }
+        if (pulseRate == null && breathingRate == null && facialExpression == null) return@Observer
 
         val sampleTimestampMillis = listOfNotNull(
             pulseSample?.timestamp?.takeIf { it > 0 },
@@ -70,15 +88,27 @@ class SmartSpectraVitalsRepository(
         val reading = base.copy(
             pulseRateBpm = pulseRate,
             breathingRateBpm = breathingRate,
+            facialExpression = facialExpression,
+            facialExpressionConfidence = facialExpressionConfidence,
             observedAtMillis = sampleTimestampMillis?.let { maxOf(base.observedAtMillis, it) }
                 ?: base.observedAtMillis,
         )
-        if (reading == previous && now - lastPublishedAtMillis < PUBLISH_INTERVAL_MILLIS) {
+        // Publish immediately when pulse, breathing, or the detected expression
+        // label changes, while throttling confidence-only jitter.
+        val coreChanged = reading.pulseRateBpm != previous?.pulseRateBpm ||
+            reading.breathingRateBpm != previous?.breathingRateBpm ||
+            reading.facialExpression != previous?.facialExpression
+        if (!coreChanged && now - lastPublishedAtMillis < PUBLISH_INTERVAL_MILLIS) {
             return@Observer
         }
         lastPublishedAtMillis = now
         mutableSnapshot.update {
-            it.copy(reading = reading, errorMessage = null, updatedAtMillis = now)
+            it.copy(
+                reading = reading,
+                errorMessage = null,
+                isRecoverableError = false,
+                updatedAtMillis = now,
+            )
         }
     }
 
@@ -93,24 +123,33 @@ class SmartSpectraVitalsRepository(
     private val errorObserver = Observer<SmartSpectraError?> { error ->
         if (!acceptingSessionCallbacks || error == null) return@Observer
         if (error.code == SmartSpectraError.Code.NON_MONOTONIC_TIMESTAMP) return@Observer
+        val isGap = error.code == SmartSpectraError.Code.TIMESTAMP_GAP
         mutableSnapshot.update {
             it.copy(
                 errorMessage = errorMessageFor(error),
                 isRunning = false,
+                isRecoverableError = isGap,
             )
         }
     }
 
     private val statusObserver = Observer<ProcessingStatus?> { status ->
         if (!acceptingSessionCallbacks || status != ProcessingStatus.ERROR) return@Observer
+        val lastError = sdk.error.value
+        val isGap = lastError?.code == SmartSpectraError.Code.TIMESTAMP_GAP
         mutableSnapshot.update {
             if (!it.isRunning) {
                 it
             } else {
                 it.copy(
                     isRunning = false,
+                    isRecoverableError = it.isRecoverableError || isGap,
                     errorMessage = it.errorMessage
-                        ?: "Measurement stopped unexpectedly. Check lighting and try again.",
+                        ?: if (isGap && lastError != null) {
+                            errorMessageFor(lastError)
+                        } else {
+                            "Measurement stopped unexpectedly. Check lighting and try again."
+                        },
                 )
             }
         }
@@ -126,6 +165,9 @@ class SmartSpectraVitalsRepository(
     override fun setPreviewSurfaceProvider(provider: Preview.SurfaceProvider?) {
         previewSurfaceProvider = provider
         sdk.config.previewSurfaceProvider = provider
+        // Avoid per-frame Bitmap emission when rendering directly to PreviewView;
+        // it prevents GC/main-thread stalls that trigger camera timestamp gaps.
+        sdk.config.imageOutputEnabled = provider == null
     }
 
     override fun setFrontCamera(frontCamera: Boolean) {
@@ -142,6 +184,7 @@ class SmartSpectraVitalsRepository(
         mutableSnapshot.value = VitalsSnapshot()
         lastPulseStableAtMillis = 0L
         lastBreathingStableAtMillis = 0L
+        lastExpressionAtMillis = 0L
         lastPublishedAtMillis = 0L
         if (apiKey.isBlank()) {
             mutableSnapshot.update { it.copy(errorMessage = "SmartSpectra API key is missing. Add SMARTSPECTRA_API_KEY to local.properties.") }
@@ -149,9 +192,22 @@ class SmartSpectraVitalsRepository(
         }
 
         try {
+            // A failed or paused run can leave the SDK in ERROR; await cleanup
+            // before reconfiguring camera selection (matching SmartSpectra demo).
+            if (sessionRequested ||
+                sdk.processingStatus.value == ProcessingStatus.RUNNING ||
+                sdk.processingStatus.value == ProcessingStatus.ERROR
+            ) {
+                runCatching { sdk.stop() }
+                sessionRequested = false
+            }
             sdk.config.apiKey = apiKey
-            sdk.config.requestedMetrics = SmartSpectraConfig.breathingMetrics + SmartSpectraConfig.cardioMetrics
-            sdk.config.imageOutputEnabled = true
+            sdk.config.requestedMetrics = buildList {
+                addAll(SmartSpectraConfig.breathingMetrics)
+                addAll(SmartSpectraConfig.cardioMetrics)
+                addAll(SmartSpectraConfig.faceMetrics)
+            }
+            sdk.config.imageOutputEnabled = previewSurfaceProvider == null
             sdk.config.enableTelemetry = false
             sdk.config.previewSurfaceProvider = previewSurfaceProvider
             sdk.useCamera(if (frontCamera) CameraSelection.Front else CameraSelection.Back)
@@ -170,6 +226,7 @@ class SmartSpectraVitalsRepository(
                 it.copy(
                     errorMessage = error.message ?: "SmartSpectra could not start. Check the API key and network connection.",
                     isRunning = false,
+                    isRecoverableError = false,
                 )
             }
             throw error
@@ -181,7 +238,10 @@ class SmartSpectraVitalsRepository(
     }
 
     override suspend fun stop() = lifecycleMutex.withLock {
-        val hadActiveSession = sessionRequested || mutableSnapshot.value.isRunning
+        val hadActiveSession = sessionRequested ||
+            mutableSnapshot.value.isRunning ||
+            sdk.processingStatus.value == ProcessingStatus.RUNNING ||
+            sdk.processingStatus.value == ProcessingStatus.ERROR
         acceptingSessionCallbacks = false
         try {
             if (hadActiveSession) {
@@ -196,10 +256,24 @@ class SmartSpectraVitalsRepository(
     override fun close() {
         acceptingSessionCallbacks = false
         sdk.config.previewSurfaceProvider = null
+        sdk.config.imageOutputEnabled = false
         sdk.metrics.removeObserver(metricsObserver)
         sdk.validationStatus.removeObserver(validationObserver)
         sdk.error.removeObserver(errorObserver)
         sdk.processingStatus.removeObserver(statusObserver)
+    }
+
+    private fun extractTopExpression(metrics: MetricsProto.Metrics): Pair<String, Float>? {
+        if (!metrics.hasFace()) return null
+        val face = metrics.face
+        if (face.expressionCount == 0) return null
+        val latestExpression = face.expressionList.lastOrNull() ?: return null
+        if (latestExpression.scoresCount == 0) return null
+        val topScore = latestExpression.scoresList
+            .filter { it.confidence > 0f }
+            .maxByOrNull { it.confidence } ?: return null
+        val displayName = topScore.type.displayName ?: return null
+        return displayName to topScore.confidence
     }
 
     private fun errorMessageFor(error: SmartSpectraError): String = when (error.code) {
@@ -215,10 +289,19 @@ class SmartSpectraVitalsRepository(
             "This device can't run the requested measurements."
         SmartSpectraError.Code.INPUT_UNAVAILABLE ->
             "Camera input is unavailable. Check camera permission and try again."
+        SmartSpectraError.Code.INVALID_STATE ->
+            "SmartSpectra is not ready yet. Tap to retry."
         SmartSpectraError.Code.SUSTAINED_LOW_FRAME_RATE ->
             "The frame rate stayed too low to measure. Improve lighting, close other apps, and retry."
         SmartSpectraError.Code.METRIC_NOT_AUTHORIZED ->
-            "The requested measurements aren't enabled for this API key."
+            error.message.ifBlank { "The requested measurements aren't enabled for this API key." }
+        SmartSpectraError.Code.TIMESTAMP_GAP ->
+            "Camera stream was interrupted. Tap to retry."
+        SmartSpectraError.Code.PROCESSING_FAILED,
+        SmartSpectraError.Code.FRAME_CONVERSION_FAILED,
+        SmartSpectraError.Code.NON_MONOTONIC_TIMESTAMP,
+        ->
+            "Measurement stopped because of an internal processing error. Tap to retry."
         else -> error.message.ifBlank { "SmartSpectra could not process the camera input." }
     }
 
@@ -229,3 +312,16 @@ class SmartSpectraVitalsRepository(
         const val PUBLISH_INTERVAL_MILLIS = 2_000L
     }
 }
+
+private val ExpressionType.displayName: String?
+    get() = when (this) {
+        ExpressionType.ANGRY -> "Angry"
+        ExpressionType.CONTEMPT -> "Contempt"
+        ExpressionType.DISGUST -> "Disgust"
+        ExpressionType.FEAR -> "Fear"
+        ExpressionType.HAPPY -> "Happy"
+        ExpressionType.NEUTRAL -> "Neutral"
+        ExpressionType.SAD -> "Sad"
+        ExpressionType.SURPRISE -> "Surprise"
+        else -> null
+    }

@@ -76,6 +76,7 @@ class InsightRepository(
         appendLine("Current measurement:")
         appendLine("- Pulse: ${reading.pulseRateBpm?.toInt() ?: "unknown"} bpm")
         appendLine("- Breathing: ${reading.breathingRateBpm?.toInt() ?: "unknown"} breaths/min")
+        appendLine("- Facial expression: ${reading.facialExpression ?: "unknown"}")
         appendLine("- Captured at: ${TIMESTAMP_FORMAT.format(Instant.ofEpochMilli(reading.observedAtMillis).atZone(ZoneId.systemDefault()))}")
         if (recentEntries.isNotEmpty()) {
             appendLine()
@@ -83,7 +84,8 @@ class InsightRepository(
             recentEntries.take(RECENT_ENTRY_LIMIT).forEach { entry ->
                 val pulse = entry.pulseRateBpm?.toInt()?.toString() ?: "unknown"
                 val breathing = entry.breathingRateBpm?.toInt()?.toString() ?: "unknown"
-                appendLine("- Pulse $pulse bpm, breathing $breathing/min")
+                val expression = entry.facialExpression ?: "unknown"
+                appendLine("- Pulse $pulse bpm, breathing $breathing/min, expression $expression")
             }
         }
     }
@@ -100,9 +102,9 @@ class InsightRepository(
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
         val SYSTEM_PROMPT = """
-            You are VitalCam, a friendly wellness companion inside a photo diary app.
-            The user just captured a selfie with camera-measured pulse and breathing readings
-            from the Presage SmartSpectra SDK.
+            You are VitalsCam, a friendly wellness companion inside a photo diary app.
+            The user just captured a selfie with camera-measured pulse, breathing, and facial
+            expression readings from the Presage SmartSpectra SDK.
 
             Write a short insight (2-3 sentences, under 60 words) about this measurement.
             Comment on how the readings relate to typical resting ranges and, when recent

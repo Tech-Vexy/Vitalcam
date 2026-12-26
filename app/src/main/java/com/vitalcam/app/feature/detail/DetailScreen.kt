@@ -97,6 +97,7 @@ fun DetailScreen(
                     Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
                     Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
                 }
+                Text(labels.expression, style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = labels.timestamp,
                     style = MaterialTheme.typography.bodySmall,

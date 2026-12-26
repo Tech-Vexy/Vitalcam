@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,10 +41,14 @@ class CameraViewModel(
     )
     private val qualityAnalyzer = CameraQualityAnalyzer()
     private var vitalsJob: Job? = null
+    private var expressionStabilityJob: Job? = null
     private var previewSurfaceProvider: Preview.SurfaceProvider? = null
     private var lastVitalsAtMillis = 0L
     private var lastAutoCaptureAtMillis = 0L
     private var lastQualityAnalysisAtMillis = 0L
+    private var lastExpression: String? = null
+    private var pendingExpression: String? = null
+    private var gapRecoveryAttempts = 0
 
     val uiState: StateFlow<CameraUiState> = mutableUiState.asStateFlow()
 
@@ -53,12 +58,17 @@ class CameraViewModel(
                 val state = mutableUiState.value
                 if (state.vitalsStatus == VitalsStatus.IDLE) return@collect
                 if (snapshot.errorMessage != null && !snapshot.isRunning) {
-                    failVitals(snapshot.errorMessage)
+                    if (snapshot.isRecoverableError) {
+                        handleRecoverableGap(snapshot.errorMessage)
+                    } else {
+                        failVitals(snapshot.errorMessage)
+                    }
                     return@collect
                 }
                 val newReading = snapshot.reading
                 if (newReading != null && newReading.hasAny) {
                     lastVitalsAtMillis = snapshot.updatedAtMillis
+                    gapRecoveryAttempts = 0
                     val isComplete = newReading.hasComplete
                     mutableUiState.update { current ->
                         current.copy(
@@ -68,7 +78,7 @@ class CameraViewModel(
                             vitalsErrorMessage = null,
                         )
                     }
-                    if (isComplete) maybeAutoCapture()
+                    onExpressionObserved(newReading)
                 } else {
                     mutableUiState.update { current ->
                         current.copy(
@@ -126,6 +136,8 @@ class CameraViewModel(
         if (mutableUiState.value.vitalsStatus == VitalsStatus.IDLE) return
         stopVitalsInternal()
         lastVitalsAtMillis = 0L
+        resetExpressionTracking()
+        gapRecoveryAttempts = 0
         mutableUiState.update {
             it.copy(
                 vitalsStatus = VitalsStatus.IDLE,
@@ -179,7 +191,11 @@ class CameraViewModel(
     fun toggleAutoCapture() {
         val next = !mutableUiState.value.autoCaptureEnabled
         mutableUiState.update { it.copy(autoCaptureEnabled = next) }
-        if (next) maybeAutoCapture()
+        if (!next) {
+            expressionStabilityJob?.cancel()
+            expressionStabilityJob = null
+            pendingExpression = null
+        }
     }
 
     fun retryVitals() {
@@ -356,6 +372,8 @@ class CameraViewModel(
         qualityAnalyzer.reset()
         lastVitalsAtMillis = 0L
         lastQualityAnalysisAtMillis = 0L
+        resetExpressionTracking()
+        gapRecoveryAttempts = 0
         mutableUiState.update {
             it.copy(
                 vitalsStatus = VitalsStatus.MEASURING,
@@ -381,15 +399,49 @@ class CameraViewModel(
         }
     }
 
+    private fun handleRecoverableGap(message: String) {
+        if (gapRecoveryAttempts >= MAX_GAP_RECOVERY_ATTEMPTS) {
+            failVitals(message)
+            return
+        }
+        gapRecoveryAttempts += 1
+        expressionStabilityJob?.cancel()
+        expressionStabilityJob = null
+        pendingExpression = null
+        vitalsJob?.cancel()
+        vitalsJob = viewModelScope.launch {
+            mutableUiState.update {
+                it.copy(
+                    vitalsStatus = VitalsStatus.MEASURING,
+                    vitalsHint = RECONNECTING_HINT,
+                    vitalsErrorMessage = null,
+                )
+            }
+            delay(GAP_RECOVERY_DELAY_MILLIS)
+            try {
+                runCatching { vitalsRepository.stop() }
+                vitalsRepository.setFrontCamera(mutableUiState.value.isFrontCamera)
+                vitalsRepository.start()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                failVitals(error.message ?: message)
+            }
+        }
+    }
+
     private fun stopVitalsInternal() {
         vitalsJob?.cancel()
         vitalsJob = null
+        expressionStabilityJob?.cancel()
+        expressionStabilityJob = null
         viewModelScope.launch { runCatching { vitalsRepository.stop() } }
     }
 
     private fun failVitals(message: String) {
         vitalsJob?.cancel()
         vitalsJob = null
+        resetExpressionTracking()
         lastVitalsAtMillis = 0L
         mutableUiState.update {
             it.copy(
@@ -403,30 +455,66 @@ class CameraViewModel(
         viewModelScope.launch { runCatching { vitalsRepository.stop() } }
     }
 
-    private fun maybeAutoCapture() {
-        val state = mutableUiState.value
-        if (!state.autoCaptureEnabled) return
-        if (state.phase != CameraPhase.READY) return
-        val reading = state.reading ?: return
-        if (!reading.hasComplete || !isReadingFresh()) return
-        val now = clock()
-        if (lastAutoCaptureAtMillis != 0L && now - lastAutoCaptureAtMillis < AUTO_CAPTURE_COOLDOWN_MILLIS) {
+    private fun resetExpressionTracking() {
+        expressionStabilityJob?.cancel()
+        expressionStabilityJob = null
+        lastExpression = null
+        pendingExpression = null
+    }
+
+    private fun onExpressionObserved(reading: VitalsReading) {
+        val expression = reading.facialExpression?.takeIf { it.isNotBlank() } ?: return
+        val confidence = reading.facialExpressionConfidence
+        if (confidence != null && confidence < MIN_EXPRESSION_CONFIDENCE) return
+
+        // Treat the first valid expression as the baseline instead of capturing immediately.
+        if (lastExpression == null) {
+            lastExpression = expression
+            pendingExpression = null
+            expressionStabilityJob?.cancel()
+            expressionStabilityJob = null
             return
         }
-        mutableUiState.update {
-            it.copy(
-                phase = CameraPhase.CAPTURING,
-                captureReading = reading,
-            )
+
+        if (expression == lastExpression) {
+            pendingExpression = null
+            expressionStabilityJob?.cancel()
+            expressionStabilityJob = null
+            return
+        }
+
+        if (expression == pendingExpression) return
+
+        pendingExpression = expression
+        expressionStabilityJob?.cancel()
+        expressionStabilityJob = viewModelScope.launch {
+            delay(EXPRESSION_STABILITY_MILLIS)
+            if (pendingExpression != expression) return@launch
+            lastExpression = expression
+            pendingExpression = null
+            val state = mutableUiState.value
+            if (!state.autoCaptureEnabled || state.phase != CameraPhase.READY) return@launch
+            val now = clock()
+            if (lastAutoCaptureAtMillis != 0L && now - lastAutoCaptureAtMillis < AUTO_CAPTURE_COOLDOWN_MILLIS) {
+                return@launch
+            }
+            val latestReading = state.reading ?: reading
+            mutableUiState.update {
+                it.copy(
+                    phase = CameraPhase.CAPTURING,
+                    captureReading = latestReading,
+                )
+            }
         }
     }
 
-    private fun isReadingFresh(): Boolean =
-        lastVitalsAtMillis != 0L && clock() - lastVitalsAtMillis <= MAX_READING_AGE_MILLIS
-
     private companion object {
-        const val MAX_READING_AGE_MILLIS = 45_000L
-        const val AUTO_CAPTURE_COOLDOWN_MILLIS = 60_000L
+        const val AUTO_CAPTURE_COOLDOWN_MILLIS = 3_000L
+        const val EXPRESSION_STABILITY_MILLIS = 300L
+        const val MIN_EXPRESSION_CONFIDENCE = 40f
         const val QUALITY_ANALYSIS_INTERVAL_MILLIS = 250L
+        const val MAX_GAP_RECOVERY_ATTEMPTS = 3
+        const val GAP_RECOVERY_DELAY_MILLIS = 600L
+        const val RECONNECTING_HINT = "Reconnecting camera…"
     }
 }

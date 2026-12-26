@@ -21,6 +21,8 @@ class HistoryRepository(
             pulseRateBpm = photo.reading.pulseRateBpm,
             breathingRateBpm = photo.reading.breathingRateBpm,
             capturedAtMillis = photo.capturedAtMillis,
+            facialExpression = photo.reading.facialExpression,
+            facialExpressionConfidence = photo.reading.facialExpressionConfidence,
         ),
     )
 

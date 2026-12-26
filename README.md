@@ -1,6 +1,6 @@
-# VitalCam
+# VitalsCam
 
-VitalCam is a Kotlin/Jetpack Compose Android camera app with background vitals for the Presage SmartSpectra SDK Challenge. It measures pulse and breathing while the camera is open, lets the user take photos without waiting for stable readings, then saves each photo stamped with the latest available vitals and capture time.
+VitalsCam is a Kotlin/Jetpack Compose Android camera app with background vitals for the Presage SmartSpectra SDK Challenge. It measures pulse and breathing while the camera is open, lets the user take photos without waiting for stable readings, then saves each photo stamped with the latest available vitals and capture time.
 
 ## Features
 
@@ -29,16 +29,16 @@ VitalCam is a Kotlin/Jetpack Compose Android camera app with background vitals f
 ## Architecture
 
 - `CameraViewModel` owns camera readiness, capture state, background vitals state, and recoverable error handling.
-- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; VitalCam saves a copy of the SDK's latest image-output frame. CameraX remains the capture path only in no-key demo mode.
+- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; VitalsCam saves a copy of the SDK's latest image-output frame. CameraX remains the capture path only in no-key demo mode.
 - `PhotoRepository` stamps and saves photos; `HistoryRepository` and Room keep the URI, readings, capture time, and AI insight locally.
 - `InsightRepository` calls NVIDIA NIM through Koog's OpenAI-compatible prompt executor after each save; insights are best-effort and skipped without `NIM_API_KEY`.
 - Compose Navigation routes camera, result, gallery, and detail screens. Coil loads saved local image URIs.
 
 ## Consent, privacy, and data handling
 
-- VitalCam requests Android camera permission before opening the camera. Once the camera is ready, SmartSpectra measurement runs in the background without requiring a separate start action; the SDK owns camera capture and processes frames on-device, while VitalCam does not store raw video.
+- VitalsCam requests Android camera permission before opening the camera. Once the camera is ready, SmartSpectra measurement runs in the background without requiring a separate start action; the SDK owns camera capture and processes frames on-device, while VitalsCam does not store raw video.
 - SmartSpectra's aggregate session telemetry is explicitly disabled with `enableTelemetry = false`. The SDK can still contact Presage for authentication, entitlement, or model-related requests; see [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy) and Presage's [privacy policy](https://api.physiology.presagetech.com/privacypolicy).
-- Stamped JPEGs are saved to the device's `Pictures/VitalCam` MediaStore collection. Room stores the photo URI, pulse, breathing rate, capture timestamp, and optional AI insight in app-private storage; no VitalCam account, backend, or cloud sync is used.
+- Stamped JPEGs are saved to the device's `Pictures/VitalsCam` MediaStore collection. Room stores the photo URI, pulse, breathing rate, capture timestamp, and optional AI insight in app-private storage; no VitalsCam account, backend, or cloud sync is used.
 - Sharing is user-initiated through Android's chooser. The selected recipient receives the chosen photo under that service's own policies.
 - When `NIM_API_KEY` is configured, the pulse, breathing rate, capture time, and up to five recent readings (numbers only — never the photo) are sent to NVIDIA's `integrate.api.nvidia.com` chat completions endpoint to generate the optional insight text. No images leave the device for the AI feature, and insights are stored only in the app-private Room database.
 
@@ -60,4 +60,4 @@ No device screenshots, recorded demo, or signed release APK are included yet; th
 
 ## Disclaimer
 
-VitalCam readings are informational wellness measurements only. They are not a diagnosis or a substitute for medical advice.
+VitalsCam readings are informational wellness measurements only. They are not a diagnosis or a substitute for medical advice.

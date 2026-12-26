@@ -37,11 +37,14 @@ class DemoVitalsRepository : VitalsRepository {
                 delay(EMIT_INTERVAL_MILLIS)
                 tick += 1
                 val now = System.currentTimeMillis()
+                val expression = DEMO_EXPRESSIONS[(tick / 4) % DEMO_EXPRESSIONS.size]
                 mutableSnapshot.update {
                     it.copy(
                         reading = VitalsReading(
                             pulseRateBpm = 68.0 + 6.0 * sin(tick * 0.7) + (tick % 3) * 0.4,
                             breathingRateBpm = 13.0 + 2.0 * sin(tick * 0.45),
+                            facialExpression = expression,
+                            facialExpressionConfidence = 82f + (tick % 5) * 2.5f,
                             observedAtMillis = now,
                         ),
                         errorMessage = null,
@@ -69,5 +72,6 @@ class DemoVitalsRepository : VitalsRepository {
 
     private companion object {
         const val EMIT_INTERVAL_MILLIS = 1_500L
+        val DEMO_EXPRESSIONS = listOf("Neutral", "Happy", "Surprise", "Neutral")
     }
 }

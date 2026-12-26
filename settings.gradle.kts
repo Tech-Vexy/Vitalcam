@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "VitalCam"
+rootProject.name = "VitalsCam"
 include(":app")

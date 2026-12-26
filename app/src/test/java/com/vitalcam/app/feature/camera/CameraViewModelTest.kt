@@ -76,38 +76,162 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun autoCaptureIsOptInAndRespectsCooldown() = runTest {
+    fun autoCaptureTriggersOnFacialExpressionChangeAndRespectsCooldown() = runTest {
         var now = 100_000L
         val repository = FakeVitalsRepository()
         val viewModel = own(CameraViewModel(repository, clock = { now }))
 
         viewModel.onCameraReady(cameraPermissionGranted = true)
         runCurrent()
+        assertTrue(viewModel.uiState.value.autoCaptureEnabled)
 
-        val reading = VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0)
-        repository.emit(reading, updatedAtMillis = now)
+        // First valid expression establishes the baseline without capturing.
+        repository.emit(
+            VitalsReading(
+                pulseRateBpm = 72.0,
+                breathingRateBpm = 14.0,
+                facialExpression = "Neutral",
+                facialExpressionConfidence = 88f,
+            ),
+            updatedAtMillis = now,
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(500L)
         runCurrent()
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
 
-        // Enabling auto-capture with a complete fresh reading triggers immediately.
-        viewModel.toggleAutoCapture()
+        // Changing expression triggers capture once it stabilizes.
+        repository.emit(
+            VitalsReading(
+                pulseRateBpm = 72.0,
+                breathingRateBpm = 14.0,
+                facialExpression = "Happy",
+                facialExpressionConfidence = 92f,
+            ),
+            updatedAtMillis = now,
+        )
+        runCurrent()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(300L)
+        runCurrent()
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+        assertEquals("Happy", viewModel.uiState.value.captureReading?.facialExpression)
 
         viewModel.onCaptureSucceeded(capturedAtMillis = now)
         viewModel.onPhotoSaved()
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
 
         // Within cooldown window -> does not auto-capture again.
-        now += 30_000L
-        repository.emit(reading, updatedAtMillis = now)
+        now += 1_000L
+        repository.emit(
+            VitalsReading(
+                pulseRateBpm = 72.0,
+                breathingRateBpm = 14.0,
+                facialExpression = "Surprise",
+                facialExpressionConfidence = 90f,
+            ),
+            updatedAtMillis = now,
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(300L)
         runCurrent()
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
 
-        // After cooldown window -> auto-captures again.
-        now += 31_000L
-        repository.emit(reading, updatedAtMillis = now)
+        // After cooldown window -> auto-captures again on next change.
+        now += 3_000L
+        repository.emit(
+            VitalsReading(
+                pulseRateBpm = 72.0,
+                breathingRateBpm = 14.0,
+                facialExpression = "Neutral",
+                facialExpressionConfidence = 85f,
+            ),
+            updatedAtMillis = now,
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(300L)
         runCurrent()
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+        assertEquals("Neutral", viewModel.uiState.value.captureReading?.facialExpression)
+    }
+
+    @Test
+    fun autoCaptureIgnoresLowConfidenceFlickerAndDisabledToggle() = runTest {
+        val repository = FakeVitalsRepository()
+        val viewModel = own(CameraViewModel(repository))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+
+        repository.emit(
+            VitalsReading(facialExpression = "Neutral", facialExpressionConfidence = 85f),
+        )
+        runCurrent()
+
+        // Low-confidence expression change is ignored.
+        repository.emit(
+            VitalsReading(facialExpression = "Happy", facialExpressionConfidence = 25f),
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(500L)
+        runCurrent()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Brief flicker back to baseline cancels pending auto-capture.
+        repository.emit(
+            VitalsReading(facialExpression = "Happy", facialExpressionConfidence = 90f),
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(150L)
+        runCurrent()
+        repository.emit(
+            VitalsReading(facialExpression = "Neutral", facialExpressionConfidence = 85f),
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(300L)
+        runCurrent()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Disabling auto-capture stops expression-triggered captures.
+        viewModel.toggleAutoCapture()
+        assertFalse(viewModel.uiState.value.autoCaptureEnabled)
+        repository.emit(
+            VitalsReading(facialExpression = "Surprise", facialExpressionConfidence = 95f),
+        )
+        runCurrent()
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(500L)
+        runCurrent()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+    }
+
+    @Test
+    fun recoverableTimestampGapRestartsAndStopsAfterMaxAttempts() = runTest {
+        val repository = FakeVitalsRepository()
+        val viewModel = own(CameraViewModel(repository))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+        assertEquals(1, repository.startCalls)
+
+        repeat(3) { index ->
+            repository.emitRecoverableError("Camera stream was interrupted. Tap to retry.")
+            runCurrent()
+            assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
+            assertEquals("Reconnecting camera…", viewModel.uiState.value.vitalsHint)
+            mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(600L)
+            runCurrent()
+            assertEquals(index + 2, repository.startCalls)
+        }
+
+        // Fourth consecutive gap surfaces the error so the user can retry manually.
+        repository.emitRecoverableError("Camera stream was interrupted. Tap to retry.")
+        runCurrent()
+        assertEquals(VitalsStatus.ERROR, viewModel.uiState.value.vitalsStatus)
+        assertEquals(
+            "Camera stream was interrupted. Tap to retry.",
+            viewModel.uiState.value.vitalsErrorMessage,
+        )
     }
 
     @Test
@@ -299,7 +423,17 @@ class CameraViewModelTest {
             mutableSnapshot.value = mutableSnapshot.value.copy(
                 reading = reading,
                 statusHint = statusHint,
+                errorMessage = null,
+                isRecoverableError = false,
                 updatedAtMillis = updatedAtMillis,
+            )
+        }
+
+        fun emitRecoverableError(message: String) {
+            mutableSnapshot.value = mutableSnapshot.value.copy(
+                errorMessage = message,
+                isRunning = false,
+                isRecoverableError = true,
             )
         }
     }

@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PhotoEntryEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class VitalCamDatabase : RoomDatabase() {
@@ -24,7 +24,7 @@ abstract class VitalCamDatabase : RoomDatabase() {
                 context.applicationContext,
                 VitalCamDatabase::class.java,
                 DATABASE_NAME,
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
 
         private const val DATABASE_NAME = "vitalcam.db"
@@ -65,6 +65,13 @@ abstract class VitalCamDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS `index_photo_entries_photoUri` " +
                         "ON `photo_entries` (`photoUri`)",
                 )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `photo_entries` ADD COLUMN `facialExpression` TEXT")
+                db.execSQL("ALTER TABLE `photo_entries` ADD COLUMN `facialExpressionConfidence` REAL")
             }
         }
     }

@@ -80,6 +80,27 @@ class PhotoEntryDaoTest {
 
         assertNull(entry?.pulseRateBpm)
         assertNull(entry?.breathingRateBpm)
+        assertNull(entry?.facialExpression)
+        assertNull(entry?.facialExpressionConfidence)
+    }
+
+    @Test
+    fun entriesPersistFacialExpressionAndConfidence() = runBlocking {
+        val entryId = dao.insert(
+            PhotoEntryEntity(
+                photoUri = "content://photos/expression",
+                pulseRateBpm = 74.0,
+                breathingRateBpm = 15.0,
+                capturedAtMillis = 5_000L,
+                facialExpression = "Happy",
+                facialExpressionConfidence = 91.5f,
+            ),
+        )
+
+        val entry = dao.observeById(entryId).first()
+
+        assertEquals("Happy", entry?.facialExpression)
+        assertEquals(91.5f, entry?.facialExpressionConfidence!!, 0.0f)
     }
 
     @Test

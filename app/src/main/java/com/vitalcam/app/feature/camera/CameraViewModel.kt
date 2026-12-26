@@ -83,14 +83,14 @@ class CameraViewModel(
     /**
      * Activates the camera immediately once permission is granted and starts
      * live vitals measurement alongside the preview. Vitals errors show an
-     * inline retry state on the vitals chip instead of blacking out the camera.
+     * inline retry state in the side vitals panel instead of blacking out the camera.
      */
     fun onCameraReady(cameraPermissionGranted: Boolean) {
         if (!cameraPermissionGranted) {
             mutableUiState.update {
                 it.copy(
                     phase = CameraPhase.ERROR,
-                    errorMessage = "Camera permission is required to open the camera and measure vitals.",
+                    errorMessage = "Camera permission is required to open the camera and take photos.",
                 )
             }
             return
@@ -139,18 +139,17 @@ class CameraViewModel(
     fun startMeasurement(cameraPermissionGranted: Boolean) = onCameraReady(cameraPermissionGranted)
 
     /**
-     * Captures a photo only when fresh pulse and breathing readings are both
-     * locked in, ensuring every VitalCam entry carries real vitals.
+     * Captures a photo as soon as the camera is ready. SmartSpectra keeps
+     * measuring in the background, and the latest available reading is attached
+     * as metadata even when it is partial or not yet available.
      */
     fun captureNow() {
         val state = mutableUiState.value
         if (state.phase != CameraPhase.READY) return
-        val reading = state.reading ?: return
-        if (!reading.hasComplete || !isReadingFresh()) return
         mutableUiState.update {
             it.copy(
                 phase = CameraPhase.CAPTURING,
-                captureReading = reading,
+                captureReading = state.reading ?: VitalsReading(observedAtMillis = clock()),
             )
         }
     }
@@ -299,13 +298,7 @@ class CameraViewModel(
         }
     }
 
-    fun canCaptureNow(): Boolean {
-        val state = mutableUiState.value
-        return state.phase == CameraPhase.READY &&
-            state.reading != null &&
-            state.reading.hasComplete &&
-            isReadingFresh()
-    }
+    fun canCaptureNow(): Boolean = mutableUiState.value.phase == CameraPhase.READY
 
     fun capturePreviewBitmap(): Bitmap? = vitalsRepository.latestPreviewBitmap()
 

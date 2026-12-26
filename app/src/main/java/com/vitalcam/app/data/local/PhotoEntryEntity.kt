@@ -14,8 +14,8 @@ import com.vitalcam.app.data.vitals.VitalsReading
 data class PhotoEntryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val photoUri: String,
-    val pulseRateBpm: Double,
-    val breathingRateBpm: Double,
+    val pulseRateBpm: Double?,
+    val breathingRateBpm: Double?,
     val capturedAtMillis: Long,
     val insight: String? = null,
 )

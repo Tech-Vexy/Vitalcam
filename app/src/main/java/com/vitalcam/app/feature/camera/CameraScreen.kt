@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -110,6 +111,7 @@ import com.vitalcam.app.R
 import com.vitalcam.app.data.history.HistoryRepository
 import com.vitalcam.app.data.photo.PhotoRepository
 import com.vitalcam.app.data.photo.SavedPhoto
+import com.vitalcam.app.data.vitals.VitalsReading
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -221,17 +223,10 @@ fun CameraScreen(
             cameraViewModel.onSaveFailed()
             return
         }
-        val reading = uiState.captureReading ?: uiState.reading ?: run {
-            saveErrorMessage = context.getString(R.string.missing_vitals_for_save)
-            cameraViewModel.onSaveFailed()
-            return
-        }
-        if (!reading.hasComplete) {
-            saveErrorMessage = context.getString(R.string.missing_vitals_for_save)
-            cameraViewModel.onSaveFailed()
-            return
-        }
         val capturedAtMillis = uiState.capturedAtMillis ?: System.currentTimeMillis()
+        val reading = uiState.captureReading
+            ?: uiState.reading
+            ?: VitalsReading(observedAtMillis = capturedAtMillis)
         savingPhoto = true
         scope.launch {
             try {
@@ -534,20 +529,16 @@ fun CameraScreen(
         }
 
         if (cameraPermissionGranted) {
-            // Top bar: vitals pill on the side + compact camera controls.
+            // Compact camera controls stay out of the viewfinder's right metadata rail.
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.Top,
             ) {
-                VitalsChip(
-                    uiState = uiState,
-                    onRetry = cameraViewModel::retryVitals,
-                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -564,6 +555,14 @@ fun CameraScreen(
                     }
                 }
             }
+
+            VitalsCameraInfo(
+                uiState = uiState,
+                onRetry = cameraViewModel::retryVitals,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 12.dp),
+            )
 
             // Bottom camera controls: thumbnail | shutter | flip camera.
             Row(
@@ -582,12 +581,10 @@ fun CameraScreen(
                         .scale(thumbnailScale.value),
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                val canCapture = uiState.phase == CameraPhase.READY &&
-                    uiState.vitalsStatus == VitalsStatus.READY &&
-                    uiState.reading?.hasComplete == true
+                val canCapture = uiState.phase == CameraPhase.READY
                 ShutterButton(
                     enabled = canCapture,
-                    measuring = uiState.phase == CameraPhase.READY && uiState.vitalsStatus == VitalsStatus.MEASURING,
+                    measuring = uiState.phase == CameraPhase.CAPTURING,
                     onClick = cameraViewModel::captureNow,
                     modifier = Modifier.size(76.dp),
                 )
@@ -682,14 +679,14 @@ private fun PermissionPrompt(
 }
 
 @Composable
-private fun VitalsChip(
+private fun VitalsCameraInfo(
     uiState: CameraUiState,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reading = uiState.reading
-    val pulse = reading?.pulseRateBpm
-    val breathing = reading?.breathingRateBpm
+    val reading = uiState.captureReading ?: uiState.reading
+    val pulse = reading?.pulseRateBpm?.roundToInt()?.toString() ?: "—"
+    val breathing = reading?.breathingRateBpm?.roundToInt()?.toString() ?: "—"
     val vitalsActive = uiState.vitalsStatus == VitalsStatus.MEASURING ||
         uiState.vitalsStatus == VitalsStatus.READY
     val warning = when {
@@ -699,8 +696,13 @@ private fun VitalsChip(
         uiState.guidance == CameraGuidance.HOLD_STILL -> stringResource(R.string.vitals_still_hint)
         else -> null
     }
-    val measuringDescription = stringResource(R.string.measuring_vitals)
     val isError = uiState.vitalsStatus == VitalsStatus.ERROR
+    val statusText = when (uiState.vitalsStatus) {
+        VitalsStatus.MEASURING -> stringResource(R.string.vitals_status_measuring)
+        VitalsStatus.READY -> stringResource(R.string.vitals_status_ready)
+        VitalsStatus.ERROR -> stringResource(R.string.vitals_status_retry)
+        VitalsStatus.IDLE -> stringResource(R.string.vitals_status_idle)
+    }
 
     val pulseTransition = rememberInfiniteTransition(label = "vitals-dot")
     val dotPulse by pulseTransition.animateFloat(
@@ -721,83 +723,61 @@ private fun VitalsChip(
 
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .width(138.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = isError, onClick = onRetry)
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = GlassDark,
         border = BorderStroke(1.dp, GlassBorder),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-                when {
-                    isError -> Text(
-                        text = stringResource(R.string.vitals_unavailable_tap_retry),
-                        color = VitalAmber,
-                        style = MaterialTheme.typography.labelMedium,
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
                     )
-                    pulse != null && breathing != null -> Text(
-                        text = stringResource(
-                            R.string.vitals_readout_format,
-                            pulse.roundToInt(),
-                            breathing.roundToInt(),
-                        ),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    Text(
+                        text = stringResource(R.string.vitals_panel_title),
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     )
-                    pulse != null -> Text(
-                        text = stringResource(R.string.vitals_pulse_only_format, pulse.roundToInt()),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    breathing != null -> Text(
-                        text = stringResource(R.string.vitals_breathing_only_format, breathing.roundToInt()),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    else -> Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .semantics { contentDescription = measuringDescription },
-                            strokeWidth = 1.8.dp,
-                            color = Color.White.copy(alpha = 0.85f),
-                            trackColor = Color.White.copy(alpha = 0.2f),
-                        )
-                        Text(
-                            text = stringResource(R.string.vitals_measuring_short),
-                            color = Color.White.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
                 }
                 if (uiState.isDemoMode && vitalsActive) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = VitalAmber.copy(alpha = 0.22f),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.vitals_demo_badge),
-                            color = VitalAmber,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.vitals_demo_badge),
+                        color = VitalAmber,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
+            CameraInfoMetric(
+                label = stringResource(R.string.vitals_hr_label),
+                value = if (pulse == "—") "—" else "$pulse bpm",
+            )
+            CameraInfoMetric(
+                label = stringResource(R.string.vitals_rr_label),
+                value = if (breathing == "—") "—" else "$breathing /min",
+            )
+            Text(
+                text = statusText,
+                color = if (isError) VitalAmber else Color.White.copy(alpha = 0.68f),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
             AnimatedVisibility(
                 visible = warning != null,
                 enter = fadeIn(),
@@ -807,10 +787,29 @@ private fun VitalsChip(
                     text = warning.orEmpty(),
                     color = VitalAmber,
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(top = 3.dp, start = 16.dp),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CameraInfoMetric(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.62f),
+            style = MaterialTheme.typography.labelSmall,
+        )
+        Text(
+            text = value,
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        )
     }
 }
 
@@ -1016,7 +1015,7 @@ private fun ShutterButton(
     )
     val alpha = if (enabled) 1f else 0.38f
     val description = stringResource(
-        if (enabled) R.string.shutter_button_description else R.string.measuring_vitals,
+        if (enabled) R.string.shutter_button_description else R.string.capture_not_ready,
     )
     Box(
         modifier = modifier

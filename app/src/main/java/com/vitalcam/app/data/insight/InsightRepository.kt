@@ -81,7 +81,9 @@ class InsightRepository(
             appendLine()
             appendLine("Recent entries (newest first):")
             recentEntries.take(RECENT_ENTRY_LIMIT).forEach { entry ->
-                appendLine("- Pulse ${entry.pulseRateBpm.toInt()} bpm, breathing ${entry.breathingRateBpm.toInt()}/min")
+                val pulse = entry.pulseRateBpm?.toInt()?.toString() ?: "unknown"
+                val breathing = entry.breathingRateBpm?.toInt()?.toString() ?: "unknown"
+                appendLine("- Pulse $pulse bpm, breathing $breathing/min")
             }
         }
     }

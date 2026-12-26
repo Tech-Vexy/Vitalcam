@@ -31,7 +31,7 @@ class CameraViewModelTest {
     }
 
     @Test
-    fun manualCaptureRequiresCompleteFreshVitals() = runTest {
+    fun manualCaptureWorksBeforeVitalsAndAttachesLatestReading() = runTest {
         var now = 100_000L
         val repository = FakeVitalsRepository()
         val viewModel = own(CameraViewModel(repository, clock = { now }))
@@ -41,42 +41,26 @@ class CameraViewModelTest {
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
         assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
 
-        // No vitals yet -> shutter does nothing.
-        assertFalse(viewModel.canCaptureNow())
-        viewModel.captureNow()
-        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
-
-        // Partial vitals (pulse only) -> still measuring, cannot capture yet.
-        repository.emit(VitalsReading(pulseRateBpm = 72.0), updatedAtMillis = now)
-        runCurrent()
-        assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
-        assertFalse(viewModel.canCaptureNow())
-        viewModel.captureNow()
-        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
-
-        // Both vitals arrive -> ready to capture manually; auto-capture stays off by default.
-        repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0), updatedAtMillis = now)
-        runCurrent()
-        assertEquals(VitalsStatus.READY, viewModel.uiState.value.vitalsStatus)
-        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        // Camera-first capture is available before SmartSpectra has stable values.
         assertTrue(viewModel.canCaptureNow())
-
-        // Stale reading cannot be captured.
-        now += 46_000L
-        assertFalse(viewModel.canCaptureNow())
-        viewModel.captureNow()
-        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
-
-        // Fresh reading captures and retains the reading across save.
-        repository.emit(VitalsReading(pulseRateBpm = 74.0, breathingRateBpm = 15.0), updatedAtMillis = now)
-        runCurrent()
         viewModel.captureNow()
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
-        assertEquals(74.0, viewModel.uiState.value.captureReading?.pulseRateBpm)
+        assertNull(viewModel.uiState.value.captureReading?.pulseRateBpm)
+        assertNull(viewModel.uiState.value.captureReading?.breathingRateBpm)
 
         viewModel.onCaptureSucceeded(capturedAtMillis = now)
         assertEquals(CameraPhase.CAPTURED, viewModel.uiState.value.phase)
         assertEquals(now, viewModel.uiState.value.capturedAtMillis)
+        viewModel.onPhotoSaved()
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+
+        // Once background measurement produces values, the next capture carries them.
+        repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0), updatedAtMillis = now)
+        runCurrent()
+        viewModel.captureNow()
+        assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+        assertEquals(72.0, viewModel.uiState.value.captureReading?.pulseRateBpm)
+        assertEquals(14.0, viewModel.uiState.value.captureReading?.breathingRateBpm)
     }
 
     @Test

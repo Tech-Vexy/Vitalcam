@@ -4,7 +4,7 @@
     <string name="demo_mode_notice">Demo mode: pulse and breathing readings are simulated because no SmartSpectra API key is configured.</string>
     <string name="bootstrap_message">Camera and SmartSpectra are ready. Hold still while your readings are measured.</string>
     <string name="open_gallery">Open gallery</string>
-    <string name="camera_permission_required">VitalCam needs camera access to preview and measure pulse and breathing.</string>
+    <string name="camera_permission_required">VitalCam needs camera access to take photos and show background pulse and breathing info.</string>
     <string name="camera_permission_denied">Camera permission was denied. Allow it in app settings to use VitalCam.</string>
     <string name="grant_camera_permission">Allow camera</string>
     <string name="open_app_settings">Open app settings</string>
@@ -34,7 +34,7 @@
     <string name="share_photo">Share photo</string>
     <string name="share_chooser_title">Share your VitalCam photo</string>
     <string name="result_missing">The saved VitalCam photo could not be opened.</string>
-    <string name="saved_photo_description">Saved VitalCam photo stamped with pulse and breathing readings</string>
+    <string name="saved_photo_description">Saved VitalCam photo stamped with the latest available vitals and capture time</string>
     <string name="legacy_storage_permission_denied">Allow storage access to save photos on Android 9.</string>
     <string name="photo_save_failed">Photo could not be saved</string>
     <string name="camera_start_failed">Unable to start the front camera.</string>
@@ -44,12 +44,12 @@
     <string name="delete_failed_fallback">VitalCam could not delete this entry.</string>
     <string name="missing_vitals_for_save">Both pulse and breathing readings are needed to save a photo.</string>
     <string name="missing_photo_for_save">The captured photo is no longer available. Please retake it.</string>
-    <string name="gallery_empty">No VitalCam entries yet. Save a photo after a measurement to start your wellbeing diary.</string>
+    <string name="gallery_empty">No VitalCam entries yet. Take a photo to start your wellbeing diary.</string>
     <string name="trends_title">Recent trends</string>
     <string name="pulse_label">Pulse</string>
     <string name="breathing_label">Breathing</string>
     <string name="trend_needs_more_entries">Save at least two entries to see a trend.</string>
-    <string name="trend_averages">Recent averages — Pulse %1$d bpm · Breathing %2$d /min</string>
+    <string name="trend_averages">Recent averages — Pulse %1$s bpm · Breathing %2$s /min</string>
     <string name="trend_chart_description">Recent measurements from oldest to newest. Pulse in beats per minute: %1$s. Breathing in breaths per minute: %2$s. Each line uses its own vertical scale.</string>
     <string name="gallery_photo_description">Saved VitalCam photo</string>
     <string name="back_to_gallery">Back to gallery</string>
@@ -86,4 +86,11 @@
     <string name="shutter_button_description">Take photo</string>
     <string name="back_button_description">Back</string>
     <string name="vitals_measuring_short">Vitals…</string>
+    <string name="vitals_panel_title">VITALS</string>
+    <string name="vitals_hr_label">HR</string>
+    <string name="vitals_rr_label">RR</string>
+    <string name="vitals_status_measuring">MEASURING</string>
+    <string name="vitals_status_ready">READY</string>
+    <string name="vitals_status_retry">RETRY</string>
+    <string name="vitals_status_idle">IDLE</string>
 </resources>

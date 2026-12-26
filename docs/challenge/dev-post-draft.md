@@ -8,7 +8,7 @@ tags: devchallenge, presagechallenge
 
 ## What I Built
 
-VitalCam is an Android wellbeing diary that measures pulse and breathing while you take a selfie. After both readings are stable, it captures a photo, stamps the readings and capture time onto it, and saves the result for later review.
+VitalCam is an Android camera app with background vitals. Pulse and breathing are measured while the camera is open, photos can be taken without waiting for stable readings, and each saved photo is stamped with the latest available vitals and capture time.
 
 ## Demo
 
@@ -20,7 +20,7 @@ VitalCam is an Android wellbeing diary that measures pulse and breathing while y
 
 ## How It Responds to Human Signals
 
-VitalCam uses the Presage SmartSpectra Android SDK for pulse and breathing. CameraX owns preview and capture; a `VitalsRepository` submits CameraX frames through SmartSpectra's custom-input API. The app waits for stable samples before taking a photo, and gives lighting/stillness guidance during the measurement.
+VitalCam uses the Presage SmartSpectra Android SDK for pulse and breathing. The SDK owns camera input and preview; VitalCam shows the latest readings in a camera-info-style side panel and does not block photo capture while SmartSpectra is still measuring. Lighting/stillness guidance is shown when the SDK reports poor signal quality.
 
 ## Prize Categories
 
@@ -28,9 +28,9 @@ VitalCam responds to the Best Overall Human-Sensing App prompt and enters the Be
 
 ## Consent and Data Handling
 
-VitalCam asks for Android camera permission before showing the camera, and the user explicitly starts each measurement. Raw frames are submitted to SmartSpectra for on-device processing and are not stored as video by VitalCam. SmartSpectra aggregate session telemetry is disabled in this build; the SDK may still contact Presage for authentication, entitlement, or model-related requests. See [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy).
+VitalCam asks for Android camera permission before showing the camera. Once the camera is ready, SmartSpectra measurement runs in the background without requiring a separate start action. Raw frames are processed by SmartSpectra on-device and are not stored as video by VitalCam. SmartSpectra aggregate session telemetry is disabled in this build; the SDK may still contact Presage for authentication, entitlement, or model-related requests. See [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy).
 
-Stamped photos are saved to the device's `Pictures/VitalCam` MediaStore collection. App-private Room history stores each photo URI with pulse, breathing, and timestamp. The user can share a photo through Android's chooser or delete it and its local history entry from the detail screen. VitalCam has no accounts, backend sync, or optional AI caption service, and no image is sent to an AI service.
+Stamped photos are saved to the device's `Pictures/VitalCam` MediaStore collection. App-private Room history stores each photo URI with optional pulse/breathing values, timestamp, and optional AI insight. The user can share a photo through Android's chooser or delete it and its local history entry from the detail screen. VitalCam has no accounts or backend sync; when configured, the optional insight feature sends only numeric readings and recent history to NVIDIA NIM, never the photo.
 
 ## Agent Session
 

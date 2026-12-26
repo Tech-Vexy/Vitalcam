@@ -194,8 +194,8 @@ private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
 
     val chronological = entries.take(TREND_ENTRY_LIMIT).reversed()
-    val pulseSeries = chronological.map { it.pulseRateBpm.toFloat() }
-    val breathingSeries = chronological.map { it.breathingRateBpm.toFloat() }
+    val pulseSeries = chronological.mapNotNull { it.pulseRateBpm?.toFloat() }
+    val breathingSeries = chronological.mapNotNull { it.breathingRateBpm?.toFloat() }
 
     Column(
         modifier = Modifier
@@ -209,8 +209,10 @@ private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
             Text(stringResource(R.string.breathing_label), color = breathingColor, style = MaterialTheme.typography.bodySmall)
         }
         if (entries.isNotEmpty()) {
-            val averagePulse = entries.map { it.pulseRateBpm }.average().roundToInt()
-            val averageBreathing = entries.map { it.breathingRateBpm }.average().roundToInt()
+            val pulseValues = entries.mapNotNull { it.pulseRateBpm }
+            val breathingValues = entries.mapNotNull { it.breathingRateBpm }
+            val averagePulse = pulseValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.toString() ?: "—"
+            val averageBreathing = breathingValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.toString() ?: "—"
             Text(
                 text = stringResource(R.string.trend_averages, averagePulse, averageBreathing),
                 style = MaterialTheme.typography.bodySmall,

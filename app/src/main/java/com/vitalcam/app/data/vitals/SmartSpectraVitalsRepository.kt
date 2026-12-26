@@ -34,8 +34,8 @@ class SmartSpectraVitalsRepository(
     private var frontCamera = true
     @Volatile
     private var previewSurfaceProvider: Preview.SurfaceProvider? = null
-    private var lastPulseStableAtMillis = 0L
-    private var lastBreathingStableAtMillis = 0L
+    private var lastPulseSampleAtMillis = 0L
+    private var lastBreathingSampleAtMillis = 0L
     private var lastExpressionAtMillis = 0L
     private var lastPublishedAtMillis = 0L
 
@@ -44,32 +44,36 @@ class SmartSpectraVitalsRepository(
     private val metricsObserver = Observer<MetricsProto.Metrics?> { metrics ->
         if (!acceptingSessionCallbacks || metrics == null) return@Observer
         val now = System.currentTimeMillis()
+        // Take the newest usable sample, as the SmartSpectra sample app does.
+        // Requiring `stable` here hid every sample until the SDK flagged a
+        // window as stable, so the panel showed "--" for pulse and breathing
+        // while facial expressions (frame-driven, no stable flag) worked.
         val pulseSample = if (metrics.hasCardio()) {
             metrics.cardio.pulseRateList.lastOrNull {
-                it.stable && it.value in PULSE_RANGE
+                it.value.isFinite() && it.value in PULSE_RANGE
             }
         } else {
             null
         }
         val breathingSample = if (metrics.hasBreathing()) {
             metrics.breathing.rateList.lastOrNull {
-                it.stable && it.value in BREATHING_RANGE
+                it.value.isFinite() && it.value in BREATHING_RANGE
             }
         } else {
             null
         }
         val expressionScore = extractTopExpression(metrics)
-        if (pulseSample != null) lastPulseStableAtMillis = now
-        if (breathingSample != null) lastBreathingStableAtMillis = now
+        if (pulseSample != null) lastPulseSampleAtMillis = now
+        if (breathingSample != null) lastBreathingSampleAtMillis = now
         if (expressionScore != null) lastExpressionAtMillis = now
 
         val previous = mutableSnapshot.value.reading
-        // Carry a metric forward only while its stable samples are recent, so a
-        // stale pulse cannot be paired with a fresh breathing rate (and vice versa).
+        // Carry a metric forward only while its samples are recent, so a stale
+        // pulse cannot be paired with a fresh breathing rate (and vice versa).
         val pulseRate = pulseSample?.value?.toDouble()
-            ?: previous?.pulseRateBpm?.takeIf { now - lastPulseStableAtMillis <= MAX_METRIC_AGE_MILLIS }
+            ?: previous?.pulseRateBpm?.takeIf { now - lastPulseSampleAtMillis <= MAX_METRIC_AGE_MILLIS }
         val breathingRate = breathingSample?.value?.toDouble()
-            ?: previous?.breathingRateBpm?.takeIf { now - lastBreathingStableAtMillis <= MAX_METRIC_AGE_MILLIS }
+            ?: previous?.breathingRateBpm?.takeIf { now - lastBreathingSampleAtMillis <= MAX_METRIC_AGE_MILLIS }
         val expressionFresh = previous?.facialExpression != null &&
             now - lastExpressionAtMillis <= MAX_METRIC_AGE_MILLIS
         val facialExpression = expressionScore?.first
@@ -182,8 +186,8 @@ class SmartSpectraVitalsRepository(
     override suspend fun start() = lifecycleMutex.withLock {
         acceptingSessionCallbacks = false
         mutableSnapshot.value = VitalsSnapshot()
-        lastPulseStableAtMillis = 0L
-        lastBreathingStableAtMillis = 0L
+        lastPulseSampleAtMillis = 0L
+        lastBreathingSampleAtMillis = 0L
         lastExpressionAtMillis = 0L
         lastPublishedAtMillis = 0L
         if (apiKey.isBlank()) {

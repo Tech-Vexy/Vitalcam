@@ -93,6 +93,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                             }
                         }
                     }
+                    entryId != null
                 },
             )
         }

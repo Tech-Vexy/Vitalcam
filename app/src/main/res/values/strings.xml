@@ -41,6 +41,7 @@
     <string name="capture_not_ready">The camera is not ready to capture a photo. Try again.</string>
     <string name="capture_decode_failed">VitalCam could not decode the captured photo. Please try again.</string>
     <string name="capture_failed">The photo could not be captured. Try again.</string>
+    <string name="capture_error_title">Photo not captured</string>
     <string name="delete_failed_fallback">VitalCam could not delete this entry.</string>
     <string name="missing_vitals_for_save">Both pulse and breathing readings are needed to save a photo.</string>
     <string name="missing_photo_for_save">The captured photo is no longer available. Please retake it.</string>

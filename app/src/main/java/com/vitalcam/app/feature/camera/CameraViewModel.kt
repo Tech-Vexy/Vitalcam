@@ -43,6 +43,7 @@ class CameraViewModel(
     private var previewSurfaceProvider: Preview.SurfaceProvider? = null
     private var lastVitalsAtMillis = 0L
     private var lastAutoCaptureAtMillis = 0L
+    private var lastQualityAnalysisAtMillis = 0L
 
     val uiState: StateFlow<CameraUiState> = mutableUiState.asStateFlow()
 
@@ -131,6 +132,8 @@ class CameraViewModel(
                 vitalsHint = null,
                 guidance = CameraGuidance.WAITING,
                 reading = null,
+                lastCapturedInfo = null,
+                captureErrorMessage = null,
             )
         }
     }
@@ -192,6 +195,15 @@ class CameraViewModel(
             return
         }
 
+        // Analyze lighting and motion a few times per second, not on every frame:
+        // the guidance changes slowly, and the other frames still go to measurement.
+        val now = clock()
+        if (now - lastQualityAnalysisAtMillis < QUALITY_ANALYSIS_INTERVAL_MILLIS) {
+            vitalsRepository.submitFrame(image)
+            return
+        }
+        lastQualityAnalysisAtMillis = now
+
         val quality = try {
             qualityAnalyzer.analyze(image)
         } catch (error: Exception) {
@@ -252,6 +264,13 @@ class CameraViewModel(
 
     fun onPhotoSaved(photo: SavedPhoto? = null) {
         if (mutableUiState.value.phase == CameraPhase.CAPTURED) {
+            val savedAtMillis = photo?.capturedAtMillis
+                ?: mutableUiState.value.capturedAtMillis
+                ?: clock()
+            val savedReading = photo?.reading
+                ?: mutableUiState.value.captureReading
+                ?: mutableUiState.value.reading
+                ?: VitalsReading(observedAtMillis = savedAtMillis)
             lastAutoCaptureAtMillis = clock()
             mutableUiState.value.capturedPhoto?.recycle()
             mutableUiState.update {
@@ -260,8 +279,19 @@ class CameraViewModel(
                     capturedPhoto = null,
                     capturedAtMillis = null,
                     captureReading = null,
+                    lastCapturedInfo = CapturedVitalsInfo(
+                        reading = savedReading,
+                        capturedAtMillis = savedAtMillis,
+                        isDemoMode = it.isDemoMode,
+                    ),
                 )
             }
+        }
+    }
+
+    fun dismissCapturedInfo() {
+        if (mutableUiState.value.lastCapturedInfo != null) {
+            mutableUiState.update { it.copy(lastCapturedInfo = null) }
         }
     }
 
@@ -284,8 +314,14 @@ class CameraViewModel(
             it.copy(
                 phase = CameraPhase.READY,
                 captureReading = null,
-                errorMessage = null,
+                captureErrorMessage = message,
             )
+        }
+    }
+
+    fun dismissCaptureError() {
+        if (mutableUiState.value.captureErrorMessage != null) {
+            mutableUiState.update { it.copy(captureErrorMessage = null) }
         }
     }
 
@@ -319,6 +355,7 @@ class CameraViewModel(
         if (!vitalsRepository.isDemo && previewSurfaceProvider == null) return
         qualityAnalyzer.reset()
         lastVitalsAtMillis = 0L
+        lastQualityAnalysisAtMillis = 0L
         mutableUiState.update {
             it.copy(
                 vitalsStatus = VitalsStatus.MEASURING,
@@ -390,5 +427,6 @@ class CameraViewModel(
     private companion object {
         const val MAX_READING_AGE_MILLIS = 45_000L
         const val AUTO_CAPTURE_COOLDOWN_MILLIS = 60_000L
+        const val QUALITY_ANALYSIS_INTERVAL_MILLIS = 250L
     }
 }

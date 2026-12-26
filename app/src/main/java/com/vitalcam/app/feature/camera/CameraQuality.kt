@@ -37,6 +37,12 @@ enum class CameraFlashMode {
     ON,
 }
 
+data class CapturedVitalsInfo(
+    val reading: VitalsReading,
+    val capturedAtMillis: Long,
+    val isDemoMode: Boolean = false,
+)
+
 data class CameraUiState(
     val phase: CameraPhase = CameraPhase.IDLE,
     val isFrontCamera: Boolean = true,
@@ -51,7 +57,9 @@ data class CameraUiState(
     val capturedAtMillis: Long? = null,
     val capturedPhoto: Bitmap? = null,
     val captureReading: VitalsReading? = null,
+    val lastCapturedInfo: CapturedVitalsInfo? = null,
     val errorMessage: String? = null,
+    val captureErrorMessage: String? = null,
 )
 
 class CameraQualityAnalyzer {

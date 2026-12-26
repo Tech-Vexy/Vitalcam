@@ -209,8 +209,10 @@ private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
             Text(stringResource(R.string.breathing_label), color = breathingColor, style = MaterialTheme.typography.bodySmall)
         }
         if (entries.isNotEmpty()) {
-            val pulseValues = entries.mapNotNull { it.pulseRateBpm }
-            val breathingValues = entries.mapNotNull { it.breathingRateBpm }
+            // Average the same entries the chart draws, not the full history.
+            val recentEntries = entries.take(TREND_ENTRY_LIMIT)
+            val pulseValues = recentEntries.mapNotNull { it.pulseRateBpm }
+            val breathingValues = recentEntries.mapNotNull { it.breathingRateBpm }
             val averagePulse = pulseValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.toString() ?: "—"
             val averageBreathing = breathingValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.toString() ?: "—"
             Text(

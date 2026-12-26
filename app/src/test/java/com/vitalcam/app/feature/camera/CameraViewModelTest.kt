@@ -43,6 +43,7 @@ class CameraViewModelTest {
 
         // Camera-first capture is available before SmartSpectra has stable values.
         assertTrue(viewModel.canCaptureNow())
+        assertNull(viewModel.uiState.value.lastCapturedInfo)
         viewModel.captureNow()
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
         assertNull(viewModel.uiState.value.captureReading?.pulseRateBpm)
@@ -53,6 +54,11 @@ class CameraViewModelTest {
         assertEquals(now, viewModel.uiState.value.capturedAtMillis)
         viewModel.onPhotoSaved()
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertEquals(now, viewModel.uiState.value.lastCapturedInfo?.capturedAtMillis)
+        assertNull(viewModel.uiState.value.lastCapturedInfo?.reading?.pulseRateBpm)
+
+        viewModel.dismissCapturedInfo()
+        assertNull(viewModel.uiState.value.lastCapturedInfo)
 
         // Once background measurement produces values, the next capture carries them.
         repository.emit(VitalsReading(pulseRateBpm = 72.0, breathingRateBpm = 14.0), updatedAtMillis = now)
@@ -61,6 +67,12 @@ class CameraViewModelTest {
         assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
         assertEquals(72.0, viewModel.uiState.value.captureReading?.pulseRateBpm)
         assertEquals(14.0, viewModel.uiState.value.captureReading?.breathingRateBpm)
+
+        viewModel.onCaptureSucceeded(capturedAtMillis = now + 1_000L)
+        viewModel.onPhotoSaved()
+        assertEquals(72.0, viewModel.uiState.value.lastCapturedInfo?.reading?.pulseRateBpm)
+        assertEquals(14.0, viewModel.uiState.value.lastCapturedInfo?.reading?.breathingRateBpm)
+        assertEquals(now + 1_000L, viewModel.uiState.value.lastCapturedInfo?.capturedAtMillis)
     }
 
     @Test
@@ -204,12 +216,18 @@ class CameraViewModelTest {
         assertEquals(VitalsStatus.READY, viewModel.uiState.value.vitalsStatus)
         assertEquals("Hold still", viewModel.uiState.value.vitalsHint)
 
+        viewModel.captureNow()
+        viewModel.onCaptureSucceeded(capturedAtMillis = 50_000L)
+        viewModel.onPhotoSaved()
+        assertEquals(50_000L, viewModel.uiState.value.lastCapturedInfo?.capturedAtMillis)
+
         viewModel.onHostStopped()
         runCurrent()
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
         assertEquals(VitalsStatus.IDLE, viewModel.uiState.value.vitalsStatus)
         assertNull(viewModel.uiState.value.reading)
         assertNull(viewModel.uiState.value.vitalsHint)
+        assertNull(viewModel.uiState.value.lastCapturedInfo)
 
         viewModel.onCameraReady(cameraPermissionGranted = true)
         runCurrent()
@@ -232,6 +250,10 @@ class CameraViewModelTest {
         viewModel.onCaptureFailed("Encode failed")
         assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
         assertNull(viewModel.uiState.value.captureReading)
+        // The failure reason is shown to the user, then cleared on dismiss.
+        assertEquals("Encode failed", viewModel.uiState.value.captureErrorMessage)
+        viewModel.dismissCaptureError()
+        assertNull(viewModel.uiState.value.captureErrorMessage)
 
         viewModel.captureNow()
         viewModel.onCaptureSucceeded()

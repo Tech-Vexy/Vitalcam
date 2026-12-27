@@ -47,7 +47,7 @@ data class CameraUiState(
     val phase: CameraPhase = CameraPhase.IDLE,
     val isFrontCamera: Boolean = true,
     val flashMode: CameraFlashMode = CameraFlashMode.OFF,
-    val autoCaptureEnabled: Boolean = false,
+    val autoCaptureEnabled: Boolean = true,
     val isDemoMode: Boolean = false,
     val vitalsStatus: VitalsStatus = VitalsStatus.IDLE,
     val vitalsHint: String? = null,

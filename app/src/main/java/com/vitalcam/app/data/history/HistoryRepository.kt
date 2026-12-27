@@ -21,14 +21,10 @@ class HistoryRepository(
             pulseRateBpm = photo.reading.pulseRateBpm,
             breathingRateBpm = photo.reading.breathingRateBpm,
             capturedAtMillis = photo.capturedAtMillis,
+            facialExpression = photo.reading.facialExpression,
+            facialExpressionConfidence = photo.reading.facialExpressionConfidence,
         ),
     )
-
-    suspend fun recentEntries(limit: Int = 5): List<PhotoEntryEntity> = photoEntryDao.recent(limit)
-
-    suspend fun updateInsight(entryId: Long, insight: String) {
-        photoEntryDao.updateInsight(entryId, insight)
-    }
 
     suspend fun delete(entryId: Long) {
         photoEntryDao.deleteById(entryId)

@@ -37,12 +37,12 @@ class PhotoRepository(context: Context) {
         val stampedBitmap = PhotoBadgeRenderer.stamp(source, reading, capturedAtMillis)
         var insertedUri: Uri? = null
         try {
-            val displayName = "VitalCam_$capturedAtMillis.jpg"
+            val displayName = "VitalsCam_$capturedAtMillis.jpg"
             val contentValues = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
                 put(MediaStore.Images.Media.MIME_TYPE, MIME_TYPE_JPEG)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VitalCam")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VitalsCam")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 } else {
                     put(MediaStore.Images.Media.DATA, legacyFilePath(displayName))
@@ -60,7 +60,7 @@ class PhotoRepository(context: Context) {
                 ?: throw IOException("MediaStore could not open the photo for writing.")
             output.use { stream ->
                 if (!stampedBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)) {
-                    throw IOException("VitalCam could not encode the stamped photo.")
+                    throw IOException("VitalsCam could not encode the stamped photo.")
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -87,9 +87,9 @@ class PhotoRepository(context: Context) {
     @Suppress("DEPRECATION")
     private fun legacyFilePath(displayName: String): String {
         val picturesDirectory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-        val albumDirectory = File(picturesDirectory, "VitalCam")
+        val albumDirectory = File(picturesDirectory, "VitalsCam")
         if (!albumDirectory.exists() && !albumDirectory.mkdirs()) {
-            throw IOException("VitalCam could not create its Pictures folder.")
+            throw IOException("VitalsCam could not create its Pictures folder.")
         }
         return File(albumDirectory, displayName).absolutePath
     }

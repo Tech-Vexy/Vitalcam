@@ -10,6 +10,7 @@ import kotlin.math.roundToInt
 data class PhotoBadgeLabels(
     val pulse: String,
     val breathing: String,
+    val expression: String,
     val timestamp: String,
     val compactVitals: String? = null,
 )
@@ -27,14 +28,21 @@ object PhotoBadgeFormatter {
 
         val pulseText = reading.pulseRateBpm?.roundToInt()?.let { "$it bpm" }
         val breathingText = reading.breathingRateBpm?.roundToInt()?.let { "$it /min" }
+        val expressionName = reading.facialExpression?.takeIf { it.isNotBlank() }
+        val expressionLabel = expressionName?.let { name ->
+            val confidence = reading.facialExpressionConfidence?.roundToInt()
+            if (confidence != null && confidence > 0) "$name ($confidence%)" else name
+        }
         val compactVitals = listOfNotNull(
             pulseText?.let { "HR $it" },
             breathingText?.let { "RR $it" },
+            expressionName,
         ).takeIf { it.isNotEmpty() }?.joinToString("  ·  ")
 
         return PhotoBadgeLabels(
             pulse = "Pulse ${reading.pulseRateBpm?.roundToInt() ?: "—"} bpm",
             breathing = "Breathing ${reading.breathingRateBpm?.roundToInt() ?: "—"} /min",
+            expression = "Expression ${expressionLabel ?: "—"}",
             timestamp = timestampFormatter.format(Instant.ofEpochMilli(capturedAtMillis)),
             compactVitals = compactVitals,
         )

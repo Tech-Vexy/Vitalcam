@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -44,7 +43,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun DetailScreen(
     photo: SavedPhoto,
-    isGeneratingInsight: Boolean = false,
     onBack: () -> Unit,
     onShare: () -> Unit,
     onDelete: suspend () -> Unit,
@@ -97,34 +95,12 @@ fun DetailScreen(
                     Text(labels.pulse, style = MaterialTheme.typography.titleMedium)
                     Text(labels.breathing, style = MaterialTheme.typography.titleMedium)
                 }
+                Text(labels.expression, style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = labels.timestamp,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 )
-                when {
-                    photo.insight != null -> Column(
-                        modifier = Modifier.padding(top = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.insight_title),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(photo.insight, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    isGeneratingInsight -> Row(
-                        modifier = Modifier.padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Text(
-                            text = stringResource(R.string.insight_generating),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
                 Text(
                     text = stringResource(R.string.wellness_disclaimer),
                     style = MaterialTheme.typography.labelSmall,

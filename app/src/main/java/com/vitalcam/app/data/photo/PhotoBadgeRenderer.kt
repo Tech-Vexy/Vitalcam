@@ -16,6 +16,7 @@ internal object PhotoBadgeRenderer {
         val labels = PhotoBadgeFormatter.format(reading, capturedAtMillis)
         val pulseValue = reading.pulseRateBpm?.roundToInt()?.let { "$it bpm" } ?: "—"
         val breathingValue = reading.breathingRateBpm?.roundToInt()?.let { "$it /min" } ?: "—"
+        val expressionValue = reading.facialExpression?.takeIf { it.isNotBlank() } ?: "—"
         val timestampLines = labels.timestamp
             .split(" · ")
             .map(String::trim)
@@ -64,18 +65,26 @@ internal object PhotoBadgeRenderer {
         val headerWidth = dotRadius * 2 + dotGap + headerPaint.measureText(PANEL_TITLE)
         val hrRowWidth = labelPaint.measureText(HR_LABEL) + columnGap + valuePaint.measureText(pulseValue)
         val rrRowWidth = labelPaint.measureText(RR_LABEL) + columnGap + valuePaint.measureText(breathingValue)
+        val exprRowWidth = labelPaint.measureText(EXPR_LABEL) + columnGap + valuePaint.measureText(expressionValue)
         val timestampWidth = timestampLines.maxOf { detailPaint.measureText(it) }
 
         val minContentWidth = shortSide * 0.19f
         val maxContentWidth = (stampedBitmap.width - margin * 2 - horizontalPadding * 2).coerceAtLeast(1f)
-        val contentWidth = maxOf(minContentWidth, headerWidth, hrRowWidth, rrRowWidth, timestampWidth)
-            .coerceAtMost(maxContentWidth)
+        val contentWidth = maxOf(
+            minContentWidth,
+            headerWidth,
+            hrRowWidth,
+            rrRowWidth,
+            exprRowWidth,
+            timestampWidth,
+        ).coerceAtMost(maxContentWidth)
 
         val panelWidth = contentWidth + horizontalPadding * 2
         val timestampHeight = timestampLines.size * detailTextSize +
             (timestampLines.size - 1).coerceAtLeast(0) * timestampLineGap
         val panelHeight = verticalPadding * 2 +
             headerTextSize + rowGap +
+            valueTextSize + rowGap +
             valueTextSize + rowGap +
             valueTextSize + dividerGap +
             dividerGap + timestampHeight
@@ -124,8 +133,13 @@ internal object PhotoBadgeRenderer {
         canvas.drawText(RR_LABEL, contentLeft, rrBaseline, labelPaint)
         canvas.drawText(breathingValue, contentRight, rrBaseline, valuePaint)
 
+        // EXPR row
+        val exprBaseline = rrBaseline + rowGap + valueTextSize * 0.85f
+        canvas.drawText(EXPR_LABEL, contentLeft, exprBaseline, labelPaint)
+        canvas.drawText(expressionValue, contentRight, exprBaseline, valuePaint)
+
         // Divider
-        val dividerY = rrBaseline + dividerGap
+        val dividerY = exprBaseline + dividerGap
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(48, 255, 255, 255)
             strokeWidth = maxOf(1f, shortSide * 0.0018f)
@@ -146,4 +160,5 @@ internal object PhotoBadgeRenderer {
     private const val PANEL_TITLE = "VITALS"
     private const val HR_LABEL = "HR"
     private const val RR_LABEL = "RR"
+    private const val EXPR_LABEL = "EXPR"
 }

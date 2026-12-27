@@ -1,6 +1,6 @@
-# VitalCam
+# VitalsCam
 
-VitalCam is a Kotlin/Jetpack Compose Android camera app with background vitals for the Presage SmartSpectra SDK Challenge. It measures pulse and breathing while the camera is open, lets the user take photos without waiting for stable readings, then saves each photo stamped with the latest available vitals and capture time.
+VitalsCam is a Kotlin/Jetpack Compose Android camera app with background vitals for the Presage SmartSpectra SDK Challenge. It measures pulse and breathing while the camera is open, lets the user take photos without waiting for stable readings, then saves each photo stamped with the latest available vitals and capture time.
 
 ## Features
 
@@ -10,7 +10,7 @@ VitalCam is a Kotlin/Jetpack Compose Android camera app with background vitals f
 - Local Room history, gallery/detail views, simple recent-trend chart, and entry deletion.
 - Runtime camera permission and recoverable setup/measurement/save errors.
 - Demo mode: without a SmartSpectra API key the app emits simulated pulse and breathing readings so the full capture, save, and gallery flow can be tried on an emulator.
-- Optional AI insight: after each save, a [Koog](https://koog.dev) prompt-executor client backed by NVIDIA NIM writes a short wellness comment from the readings and recent history, shown on the result and detail screens.
+- Camera zoom: pinch-to-zoom or double-tap (1x/2x) on the preview plus an on-screen zoom indicator. An Auto-Frame mode (on by default, remembered between launches) uses on-device ML Kit face detection to frame the face and upper chest for reliable measurements, with a subtle outline showing the detected face; manual zoom pauses it until Auto is tapped, the Frame toggle is switched, or the camera is flipped.
 
 ## Requirements and setup
 
@@ -20,27 +20,27 @@ VitalCam is a Kotlin/Jetpack Compose Android camera app with background vitals f
 
 1. Register for an API key in the [Presage developer portal](https://physiology.presagetech.com/auth/register).
 2. Add `SMARTSPECTRA_API_KEY=your_key` to the root `local.properties`. If Android Studio already created the file, preserve its `sdk.dir` entry; otherwise copy `local.properties.example` first.
-3. Optional: add `NIM_API_KEY=your_key` (from [build.nvidia.com](https://build.nvidia.com)) to enable AI insights; `NIM_MODEL` overrides the default `meta/llama-3.1-8b-instruct`. Without it the app works normally and simply skips insight generation.
-4. Sync the project in Android Studio, or run `./gradlew :app:assembleDebug` from a shell with JDK 17 and Android SDK 36.1 installed.
-5. Install the debug build on a physical device, grant camera access when prompted, frame your face and upper chest in bright, even light, and take a photo. Measurement runs headlessly while the camera is open; the right-side panel shows live values and hints, and after a capture shows the values attached to the photo.
+3. Sync the project in Android Studio, or run `./gradlew :app:assembleDebug` from a shell with JDK 17 and Android SDK 36.1 installed.
+4. Install the debug build on a physical device, grant camera access when prompted, frame your face and upper chest in bright, even light, and take a photo. Measurement runs headlessly while the camera is open; the right-side panel shows live values and hints, and after a capture shows the values attached to the photo.
 
 - `local.properties` is ignored by Git. Keys are exposed to app code through `BuildConfig` for the SDK spike, so they are extractable from a built APK. Do not distribute a build containing an unrestricted personal key; use Presage's documented OAuth option or an appropriately restricted challenge key for distribution.
 
 ## Architecture
 
 - `CameraViewModel` owns camera readiness, capture state, background vitals state, and recoverable error handling.
-- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; VitalCam saves a copy of the SDK's latest image-output frame. CameraX remains the capture path only in no-key demo mode.
-- `PhotoRepository` stamps and saves photos; `HistoryRepository` and Room keep the URI, readings, capture time, and AI insight locally.
-- `InsightRepository` calls NVIDIA NIM through Koog's OpenAI-compatible prompt executor after each save; insights are best-effort and skipped without `NIM_API_KEY`.
+- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; VitalsCam saves a copy of the SDK's latest image-output frame. CameraX remains the capture path only in no-key demo mode.
+- `PhotoRepository` stamps and saves photos; `HistoryRepository` and Room keep the URI, readings, and capture time locally.
+- `CameraZoomController` locates the camera bound by whichever session owns it (SmartSpectra's internal CameraX pipeline or the demo-mode CameraX binding) through CameraX's shared camera repository, then drives `CameraControl.setZoomRatio`. `FaceFraming` turns ML Kit face boxes into a face-plus-upper-chest target zoom with dead-zone, smoothing, and no-face timeout handling.
+- ML Kit face detection runs on throttled snapshots of the `PreviewView` bitmap (~7 FPS on a background executor), so it never opens a competing camera session.
 - Compose Navigation routes camera, result, gallery, and detail screens. Coil loads saved local image URIs.
 
 ## Consent, privacy, and data handling
 
-- VitalCam requests Android camera permission before opening the camera. Once the camera is ready, SmartSpectra measurement runs in the background without requiring a separate start action; the SDK owns camera capture and processes frames on-device, while VitalCam does not store raw video.
+- VitalsCam requests Android camera permission before opening the camera. Once the camera is ready, SmartSpectra measurement runs in the background without requiring a separate start action; the SDK owns camera capture and processes frames on-device, while VitalsCam does not store raw video.
 - SmartSpectra's aggregate session telemetry is explicitly disabled with `enableTelemetry = false`. The SDK can still contact Presage for authentication, entitlement, or model-related requests; see [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy) and Presage's [privacy policy](https://api.physiology.presagetech.com/privacypolicy).
-- Stamped JPEGs are saved to the device's `Pictures/VitalCam` MediaStore collection. Room stores the photo URI, pulse, breathing rate, capture timestamp, and optional AI insight in app-private storage; no VitalCam account, backend, or cloud sync is used.
+- Stamped JPEGs are saved to the device's `Pictures/VitalsCam` MediaStore collection. Room stores the photo URI, pulse, breathing rate, facial expression, and capture timestamp in app-private storage; no VitalsCam account, backend, or cloud sync is used.
 - Sharing is user-initiated through Android's chooser. The selected recipient receives the chosen photo under that service's own policies.
-- When `NIM_API_KEY` is configured, the pulse, breathing rate, capture time, and up to five recent readings (numbers only — never the photo) are sent to NVIDIA's `integrate.api.nvidia.com` chat completions endpoint to generate the optional insight text. No images leave the device for the AI feature, and insights are stored only in the app-private Room database.
+- Face detection for auto-framing runs on-device via the bundled ML Kit model; preview frames are analyzed locally and never leave the device for that feature.
 
 ## Build and tests
 
@@ -60,4 +60,4 @@ No device screenshots, recorded demo, or signed release APK are included yet; th
 
 ## Disclaimer
 
-VitalCam readings are informational wellness measurements only. They are not a diagnosis or a substitute for medical advice.
+VitalsCam readings are informational wellness measurements only. They are not a diagnosis or a substitute for medical advice.

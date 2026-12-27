@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -29,8 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -50,12 +47,10 @@ import com.vitalcam.app.data.local.PhotoEntryEntity
 import com.vitalcam.app.data.local.toSavedPhoto
 import com.vitalcam.app.data.photo.PhotoBadgeFormatter
 import com.vitalcam.app.ui.components.GlassCard
-import kotlin.math.roundToInt
 
 @Composable
 fun GalleryScreen(
     historyRepository: HistoryRepository,
-    onBack: () -> Unit,
     onEntryClick: (Long) -> Unit,
 ) {
     // Null means Room has not emitted the first list yet, so the empty state does not flash.
@@ -67,19 +62,24 @@ fun GalleryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            BackIconButton(onClick = onBack)
             Text(
-                text = stringResource(R.string.gallery_title),
+                text = stringResource(R.string.diary_title),
                 style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(
+                text = stringResource(R.string.diary_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
             )
         }
         if (entries == null) {
@@ -108,14 +108,11 @@ fun GalleryScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        VitalsTrendChart(entries = entries.take(TREND_ENTRY_LIMIT))
-                    }
-                }
                 items(entries, key = PhotoEntryEntity::id) { entry ->
-                    val savedPhoto = entry.toSavedPhoto()
-                    val labels = PhotoBadgeFormatter.format(savedPhoto.reading, savedPhoto.capturedAtMillis)
+                    val savedPhoto = remember(entry) { entry.toSavedPhoto() }
+                    val labels = remember(savedPhoto) {
+                        PhotoBadgeFormatter.format(savedPhoto.reading, savedPhoto.capturedAtMillis)
+                    }
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -137,7 +134,8 @@ fun GalleryScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    text = labels.compactVitals ?: "${labels.pulse} · ${labels.breathing}",
+                                    text = labels.compactVitals
+                                        ?: stringResource(R.string.gallery_no_vitals),
                                     style = MaterialTheme.typography.bodyMedium.copy(
                                         fontWeight = FontWeight.SemiBold,
                                     ),
@@ -186,98 +184,3 @@ internal fun BackIconButton(onClick: () -> Unit) {
         }
     }
 }
-
-@Composable
-private fun VitalsTrendChart(entries: List<PhotoEntryEntity>) {
-    val pulseColor = MaterialTheme.colorScheme.primary
-    val breathingColor = MaterialTheme.colorScheme.tertiary
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant
-
-    val chronological = entries.take(TREND_ENTRY_LIMIT).reversed()
-    val pulseSeries = chronological.mapNotNull { it.pulseRateBpm?.toFloat() }
-    val breathingSeries = chronological.mapNotNull { it.breathingRateBpm?.toFloat() }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(stringResource(R.string.trends_title), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.pulse_label), color = pulseColor, style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(R.string.breathing_label), color = breathingColor, style = MaterialTheme.typography.bodySmall)
-        }
-        if (entries.isNotEmpty()) {
-            // Average the same entries the chart draws, not the full history.
-            val recentEntries = entries.take(TREND_ENTRY_LIMIT)
-            val pulseValues = recentEntries.mapNotNull { it.pulseRateBpm }
-            val breathingValues = recentEntries.mapNotNull { it.breathingRateBpm }
-            val averagePulse = pulseValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.toString() ?: "—"
-            val averageBreathing = breathingValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.toString() ?: "—"
-            Text(
-                text = stringResource(R.string.trend_averages, averagePulse, averageBreathing),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (entries.size < 2) {
-            Text(stringResource(R.string.trend_needs_more_entries), style = MaterialTheme.typography.bodySmall)
-        } else {
-            val pulseValues = pulseSeries.joinToString(", ") { it.roundToInt().toString() }
-            val breathingValues = breathingSeries.joinToString(", ") { it.roundToInt().toString() }
-            val chartDescription = stringResource(
-                R.string.trend_chart_description,
-                pulseValues,
-                breathingValues,
-            )
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .semantics { contentDescription = chartDescription },
-            ) {
-                val middle = size.height / 2f
-                val horizontalPadding = 12.dp.toPx()
-                val verticalPadding = 12.dp.toPx()
-                drawLine(
-                    color = dividerColor,
-                    start = Offset(0f, middle),
-                    end = Offset(size.width, middle),
-                    strokeWidth = 1.dp.toPx(),
-                )
-
-                fun drawSeries(values: List<Float>, top: Float, bottom: Float, color: Color) {
-                    if (values.size < 2) return
-                    val minimum = values.minOrNull() ?: return
-                    val maximum = values.maxOrNull() ?: return
-                    val range = (maximum - minimum).coerceAtLeast(1f)
-                    val path = Path()
-                    val points = values.mapIndexed { index, value ->
-                        val x = horizontalPadding +
-                            (size.width - horizontalPadding * 2) * index / (values.size - 1)
-                        val chartTop = top + verticalPadding
-                        val chartBottom = bottom - verticalPadding
-                        val y = chartBottom - ((value - minimum) / range) * (chartBottom - chartTop)
-                        Offset(x, y)
-                    }
-                    points.forEachIndexed { index, point ->
-                        if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
-                    }
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-                    points.forEach { point ->
-                        drawCircle(color = color, radius = 3.5.dp.toPx(), center = point)
-                    }
-                }
-
-                drawSeries(pulseSeries, 0f, middle, pulseColor)
-                drawSeries(breathingSeries, middle, size.height, breathingColor)
-            }
-        }
-    }
-}
-
-private const val TREND_ENTRY_LIMIT = 12

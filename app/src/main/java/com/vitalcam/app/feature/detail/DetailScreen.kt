@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +37,7 @@ import com.vitalcam.app.data.photo.PhotoBadgeFormatter
 import com.vitalcam.app.data.photo.SavedPhoto
 import com.vitalcam.app.feature.gallery.BackIconButton
 import com.vitalcam.app.ui.components.GlassCard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -148,6 +148,8 @@ fun DetailScreen(
                             scope.launch {
                                 try {
                                     onDelete()
+                                } catch (error: CancellationException) {
+                                    throw error
                                 } catch (error: Exception) {
                                     deleting = false
                                     confirmDelete = false

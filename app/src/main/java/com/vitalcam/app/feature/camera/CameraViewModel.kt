@@ -119,7 +119,7 @@ class CameraViewModel(
         previewSurfaceProvider = provider
         vitalsRepository.setPreviewSurfaceProvider(provider)
         val state = mutableUiState.value
-        if (state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
+        if (provider != null && state.phase == CameraPhase.READY && state.vitalsStatus == VitalsStatus.IDLE) {
             beginVitals()
         }
     }
@@ -133,7 +133,13 @@ class CameraViewModel(
      * timestamp timeline instead of triggering a timestamp gap error.
      */
     fun onHostStopped() {
-        if (mutableUiState.value.vitalsStatus == VitalsStatus.IDLE) return
+        val state = mutableUiState.value
+        if (state.phase == CameraPhase.CAPTURING) {
+            mutableUiState.update {
+                it.copy(phase = CameraPhase.READY, captureReading = null)
+            }
+        }
+        if (state.vitalsStatus == VitalsStatus.IDLE) return
         stopVitalsInternal()
         lastVitalsAtMillis = 0L
         resetExpressionTracking()
@@ -356,6 +362,7 @@ class CameraViewModel(
 
     override fun onCleared() {
         vitalsJob?.cancel()
+        expressionStabilityJob?.cancel()
         vitalsRepository.setPreviewSurfaceProvider(null)
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
             try {

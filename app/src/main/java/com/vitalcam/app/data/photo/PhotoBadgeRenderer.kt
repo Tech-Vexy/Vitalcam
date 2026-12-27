@@ -11,8 +11,12 @@ import kotlin.math.roundToInt
 
 internal object PhotoBadgeRenderer {
     fun stamp(source: Bitmap, reading: VitalsReading, capturedAtMillis: Long): Bitmap {
-        val stampedBitmap = source.copy(Bitmap.Config.ARGB_8888, true)
-            ?: throw IllegalStateException("Could not prepare the captured photo for stamping.")
+        val stampedBitmap = if (source.isMutable) {
+            source
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, true)
+                ?: throw IllegalStateException("Could not prepare the captured photo for stamping.")
+        }
         val labels = PhotoBadgeFormatter.format(reading, capturedAtMillis)
         val pulseValue = reading.pulseRateBpm?.roundToInt()?.let { "$it bpm" } ?: "—"
         val breathingValue = reading.breathingRateBpm?.roundToInt()?.let { "$it /min" } ?: "—"

@@ -353,10 +353,34 @@ class CameraViewModelTest {
         assertNull(viewModel.uiState.value.vitalsHint)
         assertNull(viewModel.uiState.value.lastCapturedInfo)
 
+        viewModel.onPreviewSurfaceProvider(null)
+        runCurrent()
+        assertEquals(1, repository.startCalls)
+
         viewModel.onCameraReady(cameraPermissionGranted = true)
         runCurrent()
         assertEquals(VitalsStatus.MEASURING, viewModel.uiState.value.vitalsStatus)
         assertEquals(2, repository.startCalls)
+    }
+
+    @Test
+    fun hostStopCancelsPendingCapture() = runTest {
+        val repository = FakeVitalsRepository(demo = false)
+        val viewModel = own(CameraViewModel(repository))
+
+        viewModel.onCameraReady(cameraPermissionGranted = true)
+        runCurrent()
+        assertEquals(VitalsStatus.IDLE, viewModel.uiState.value.vitalsStatus)
+
+        viewModel.captureNow()
+        assertEquals(CameraPhase.CAPTURING, viewModel.uiState.value.phase)
+
+        viewModel.onHostStopped()
+        runCurrent()
+
+        assertEquals(CameraPhase.READY, viewModel.uiState.value.phase)
+        assertNull(viewModel.uiState.value.captureReading)
+        assertEquals(0, repository.startCalls)
     }
 
     @Test
@@ -387,10 +411,10 @@ class CameraViewModelTest {
         assertNull(viewModel.uiState.value.capturedAtMillis)
     }
 
-    private class FakeVitalsRepository : VitalsRepository {
+    private class FakeVitalsRepository(private val demo: Boolean = true) : VitalsRepository {
         private val mutableSnapshot = MutableStateFlow(VitalsSnapshot())
         override val snapshot: StateFlow<VitalsSnapshot> = mutableSnapshot
-        override val isDemo: Boolean = true
+        override val isDemo: Boolean = demo
         var startCalls = 0
         var stopCalls = 0
         var startFailure: Throwable? = null

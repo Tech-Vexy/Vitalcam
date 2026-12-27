@@ -6,11 +6,11 @@ VitalsCam is a Kotlin/Jetpack Compose Android camera app with background vitals 
 
 - Front/back camera preview with headless background vitals measurement.
 - SmartSpectra pulse and breathing measurements run silently while the camera is open; photo capture never waits for stable values.
-- A compact side panel shows live pulse and breathing values, measurement status, and lighting/stillness hints while SmartSpectra measures. After a capture, the panel shows the values attached to the photo for a few seconds; the same values and the capture time are stamped onto the saved JPEG.
-- Local Room history, gallery/detail views, simple recent-trend chart, and entry deletion.
+- A branded camera header, live vitals panel, and bottom navigation for Scan, Insights, Diary, and Settings.
+- Local Room history, diary grid, detail view, recent pulse/breathing trend chart, settings summary, and entry deletion.
 - Runtime camera permission and recoverable setup/measurement/save errors.
 - Demo mode: without a SmartSpectra API key the app emits simulated pulse and breathing readings so the full capture, save, and gallery flow can be tried on an emulator.
-- Camera zoom: pinch-to-zoom or double-tap (1x/2x) on the preview plus an on-screen zoom indicator. An Auto-Frame mode (on by default, remembered between launches) uses on-device ML Kit face detection to frame the face and upper chest for reliable measurements, with a subtle outline showing the detected face; manual zoom pauses it until Auto is tapped, the Frame toggle is switched, or the camera is flipped.
+- Camera zoom: pinch-to-zoom or double-tap (1x/2x) on the preview plus an on-screen zoom indicator. Captures are downscaled before stamping to bound bitmap memory.
 
 ## Requirements and setup
 
@@ -28,11 +28,10 @@ VitalsCam is a Kotlin/Jetpack Compose Android camera app with background vitals 
 ## Architecture
 
 - `CameraViewModel` owns camera readiness, capture state, background vitals state, and recoverable error handling.
-- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; VitalsCam saves a copy of the SDK's latest image-output frame. CameraX remains the capture path only in no-key demo mode.
+- `SmartSpectraVitalsRepository` configures SmartSpectra's managed camera (`useCamera` and `previewSurfaceProvider`) and maps its metrics stream; captures prefer the `PreviewView` bitmap so the SDK does not emit per-frame image-output bitmaps. CameraX remains the capture path only in no-key demo mode.
 - `PhotoRepository` stamps and saves photos; `HistoryRepository` and Room keep the URI, readings, and capture time locally.
-- `CameraZoomController` locates the camera bound by whichever session owns it (SmartSpectra's internal CameraX pipeline or the demo-mode CameraX binding) through CameraX's shared camera repository, then drives `CameraControl.setZoomRatio`. `FaceFraming` turns ML Kit face boxes into a face-plus-upper-chest target zoom with dead-zone, smoothing, and no-face timeout handling.
-- ML Kit face detection runs on throttled snapshots of the `PreviewView` bitmap (~7 FPS on a background executor), so it never opens a competing camera session.
-- Compose Navigation routes camera, result, gallery, and detail screens. Coil loads saved local image URIs.
+- `CameraZoomController` locates the camera bound by whichever session owns it (SmartSpectra's internal CameraX pipeline or the demo-mode CameraX binding) through CameraX's shared camera repository, then drives `CameraControl.setZoomRatio` for manual pinch/double-tap zoom.
+- Compose Navigation routes the Scan, Insights, Diary, and Settings tabs plus photo detail. Leaving Scan stops vitals measurement; Coil loads saved local image URIs.
 
 ## Consent, privacy, and data handling
 
@@ -40,7 +39,6 @@ VitalsCam is a Kotlin/Jetpack Compose Android camera app with background vitals 
 - SmartSpectra's aggregate session telemetry is explicitly disabled with `enableTelemetry = false`. The SDK can still contact Presage for authentication, entitlement, or model-related requests; see [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy) and Presage's [privacy policy](https://api.physiology.presagetech.com/privacypolicy).
 - Stamped JPEGs are saved to the device's `Pictures/VitalsCam` MediaStore collection. Room stores the photo URI, pulse, breathing rate, facial expression, and capture timestamp in app-private storage; no VitalsCam account, backend, or cloud sync is used.
 - Sharing is user-initiated through Android's chooser. The selected recipient receives the chosen photo under that service's own policies.
-- Face detection for auto-framing runs on-device via the bundled ML Kit model; preview frames are analyzed locally and never leave the device for that feature.
 
 ## Build and tests
 

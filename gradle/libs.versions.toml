@@ -14,7 +14,6 @@ coroutines = "1.10.2"
 coil = "3.3.0"
 room = "2.8.5"
 ksp = "2.3.10"
-mlkit-face-detection = "16.1.7"
 androidx-test-core = "1.7.0"
 guava = "33.4.8-android"
 
@@ -39,7 +38,6 @@ androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-runtime = { module = "androidx.compose.runtime:runtime" }
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation" }
 smartspectra = { module = "com.presagetech:smartspectra", version.ref = "smartspectra" }
-mlkit-face-detection = { module = "com.google.mlkit:face-detection", version.ref = "mlkit-face-detection" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }

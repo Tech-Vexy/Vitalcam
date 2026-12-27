@@ -225,6 +225,7 @@ private fun AppBottomBar(
         ) {
             APP_TABS.forEach { tab ->
                 val selected = tab.route == selectedRoute
+                val label = stringResource(tab.labelRes)
                 val tint = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
@@ -242,14 +243,14 @@ private fun AppBottomBar(
                             },
                         )
                         .clickable { onSelect(tab.route) }
-                        .semantics { contentDescription = stringResource(tab.labelRes) }
+                        .semantics { contentDescription = label }
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     AppNavIcon(tab.icon, tint = tint)
                     Text(
-                        text = stringResource(tab.labelRes),
+                        text = label,
                         color = tint,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         textAlign = TextAlign.Center,

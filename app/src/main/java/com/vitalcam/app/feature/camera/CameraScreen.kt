@@ -302,6 +302,13 @@ fun CameraScreen(
         onDispose { faceDetector.close() }
     }
 
+    val cameraActive = cameraPermissionGranted && uiState.phase != CameraPhase.ERROR
+    val lensFacing = if (uiState.isFrontCamera) {
+        CameraSelector.LENS_FACING_FRONT
+    } else {
+        CameraSelector.LENS_FACING_BACK
+    }
+
     // Switching lenses resets zoom to 1.0x and resumes auto-framing on the
     // newly bound camera session.
     LaunchedEffect(uiState.isFrontCamera) {
@@ -366,13 +373,6 @@ fun CameraScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val cameraActive = cameraPermissionGranted && uiState.phase != CameraPhase.ERROR
-    val lensFacing = if (uiState.isFrontCamera) {
-        CameraSelector.LENS_FACING_FRONT
-    } else {
-        CameraSelector.LENS_FACING_BACK
     }
 
     DisposableEffect(lifecycleOwner, cameraActive, previewView, lensFacing, cameraViewModel, uiState.isDemoMode) {

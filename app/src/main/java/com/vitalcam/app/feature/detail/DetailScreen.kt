@@ -38,6 +38,7 @@ import com.vitalcam.app.data.photo.PhotoBadgeFormatter
 import com.vitalcam.app.data.photo.SavedPhoto
 import com.vitalcam.app.feature.gallery.BackIconButton
 import com.vitalcam.app.ui.components.GlassCard
+import kotlinx.coroutines.launch
 
 @Composable
 fun DetailScreen(

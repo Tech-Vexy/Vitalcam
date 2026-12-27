@@ -7,5 +7,4 @@ data class SavedPhoto(
     val uri: Uri,
     val reading: VitalsReading,
     val capturedAtMillis: Long,
-    val insight: String? = null,
 )

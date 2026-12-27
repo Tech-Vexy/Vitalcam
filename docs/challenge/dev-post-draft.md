@@ -30,7 +30,7 @@ VitalsCam responds to the Best Overall Human-Sensing App prompt and enters the B
 
 VitalsCam asks for Android camera permission before showing the camera. Once the camera is ready, SmartSpectra measurement runs in the background without requiring a separate start action. Raw frames are processed by SmartSpectra on-device and are not stored as video by VitalsCam. SmartSpectra aggregate session telemetry is disabled in this build; the SDK may still contact Presage for authentication, entitlement, or model-related requests. See [SmartSpectra telemetry and privacy](https://smartspectra.presagetech.com/docs/telemetry-and-privacy).
 
-Stamped photos are saved to the device's `Pictures/VitalsCam` MediaStore collection. App-private Room history stores each photo URI with optional pulse/breathing values, timestamp, and optional AI insight. The user can share a photo through Android's chooser or delete it and its local history entry from the detail screen. VitalsCam has no accounts or backend sync; when configured, the optional insight feature sends only numeric readings and recent history to NVIDIA NIM, never the photo.
+Stamped photos are saved to the device's `Pictures/VitalsCam` MediaStore collection. App-private Room history stores each photo URI with pulse/breathing values, facial expression, and timestamp. The user can share a photo through Android's chooser or delete it and its local history entry from the detail screen. VitalsCam has no accounts or backend sync; all processing — SmartSpectra measurements and on-device ML Kit face detection for auto-framing — stays on the device except for the SDK's own Presage service calls.
 
 ## Agent Session
 

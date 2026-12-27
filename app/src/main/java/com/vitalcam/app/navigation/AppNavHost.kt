@@ -5,11 +5,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +20,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.vitalcam.app.R
 import com.vitalcam.app.data.history.HistoryRepository
-import com.vitalcam.app.data.insight.InsightRepository
 import com.vitalcam.app.data.local.VitalCamDatabase
 import com.vitalcam.app.data.photo.PhotoRepository
 import com.vitalcam.app.data.photo.SavedPhoto
@@ -32,9 +28,7 @@ import com.vitalcam.app.feature.detail.DetailScreen
 import com.vitalcam.app.feature.gallery.GalleryScreen
 import com.vitalcam.app.feature.placeholder.PlaceholderScreen
 import com.vitalcam.app.ui.theme.vitalCamGlassGradientColors
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 private object Routes {
     const val CAMERA = "camera"
@@ -55,10 +49,6 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
     val historyRepository = remember(context) {
         HistoryRepository(VitalCamDatabase.getInstance(context).photoEntryDao())
     }
-    val insightRepository = remember { InsightRepository() }
-    val appScope = rememberCoroutineScope()
-    // entryId -> insight generation in flight; drives the "generating" state on detail screens.
-    val pendingInsights = remember { mutableStateMapOf<Long, Boolean>() }
     NavHost(
         navController = navController,
         startDestination = Routes.CAMERA,
@@ -72,28 +62,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                 historyRepository = historyRepository,
                 onOpenGallery = { navController.navigate(Routes.GALLERY) },
                 onPhotoSaved = { photo ->
-                    val entryId = runCatching { historyRepository.save(photo) }.getOrNull()
-                    if (entryId != null && insightRepository.isEnabled) {
-                        pendingInsights[entryId] = true
-                        appScope.launch {
-                            try {
-                                val insight = insightRepository.generateInsight(
-                                    photo.reading,
-                                    historyRepository.recentEntries(INSIGHT_CONTEXT_ENTRIES),
-                                )
-                                if (insight != null) {
-                                    historyRepository.updateInsight(entryId, insight)
-                                }
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (_: Exception) {
-                                // Insights are best-effort; the entry simply keeps no insight.
-                            } finally {
-                                pendingInsights.remove(entryId)
-                            }
-                        }
-                    }
-                    entryId != null
+                    runCatching { historyRepository.save(photo) }.isSuccess
                 },
             )
         }
@@ -126,7 +95,6 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                     } else {
                         DetailScreen(
                             photo = photo,
-                            isGeneratingInsight = pendingInsights[entryId] == true,
                             onBack = { navController.popBackStack() },
                             onShare = { shareSavedPhoto(context, photo) },
                             onDelete = {
@@ -141,8 +109,6 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
         }
     }
 }
-
-private const val INSIGHT_CONTEXT_ENTRIES = 5
 
 private fun shareSavedPhoto(context: Context, photo: SavedPhoto) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {

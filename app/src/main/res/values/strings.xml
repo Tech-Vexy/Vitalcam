@@ -66,8 +66,6 @@
     <string name="gallery_title">VitalsCam gallery</string>
     <string name="detail_title">Entry details</string>
     <string name="wellness_disclaimer">VitalsCam readings are informational wellness measurements only. They are not a diagnosis or a substitute for medical advice.</string>
-    <string name="insight_title">AI insight</string>
-    <string name="insight_generating">Generating insight…</string>
     <string name="vitals_readout_format">%1$d bpm · %2$d /min</string>
     <string name="vitals_pulse_only_format">%1$d bpm</string>
     <string name="vitals_breathing_only_format">%1$d /min</string>
@@ -81,6 +79,13 @@
     <string name="flash_on_description">Flash on</string>
     <string name="auto_capture_label">Auto</string>
     <string name="auto_capture_description">Auto-capture when facial expression changes</string>
+    <string name="auto_frame_label">Frame</string>
+    <string name="auto_frame_description">Auto-frame face and upper chest</string>
+    <string name="auto_frame_off_description">Auto-framing off</string>
+    <string name="auto_zoom_resume_label">Auto</string>
+    <string name="auto_zoom_resume_description">Resume auto-framing</string>
+    <string name="zoom_level_description">Zoom %1$.1f times</string>
+    <string name="framing_hint">Center your face and shoulders in the frame</string>
     <string name="camera_error_title">Camera unavailable</string>
     <string name="retry">Retry</string>
     <string name="measuring_vitals">Measuring vitals</string>
